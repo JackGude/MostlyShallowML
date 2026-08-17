@@ -1,0 +1,9 @@
+
+task: regression
+data:
+  file: synthetic_spectra.csv
+  inputs: [wavelength_400, wavelength_450, wavelength_500, wavelength_550, wavelength_600, wavelength_650, wavelength_700, wavelength_750]
+  outputs: [concentration]
+split: {method: random, folds: 5}
+models: [svm]
+run: {label: "svm default random control", seed: 42}

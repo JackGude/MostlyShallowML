@@ -1,0 +1,18 @@
+
+task: regression
+data:
+  file: synthetic_unequal_groups.csv
+  inputs:
+    - "wavelength_*"
+  outputs:
+    - concentration
+split:
+  method: grouped
+  group_column: specimen_id
+  folds: 5
+models:
+  - ridge:
+      alpha: 1.0
+run:
+  label: unequal groups grouped split demonstration
+  seed: 42

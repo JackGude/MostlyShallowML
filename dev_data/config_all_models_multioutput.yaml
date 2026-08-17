@@ -1,0 +1,39 @@
+task: regression
+
+data:
+  file: synthetic_spectra_multioutput.csv
+  inputs:
+    - wavelength_400
+    - wavelength_450
+    - wavelength_500
+    - wavelength_550
+    - wavelength_600
+    - wavelength_650
+    - wavelength_700
+    - wavelength_750
+  outputs:
+    - concentration
+    - density
+
+split:
+  method: grouped
+  group_column: specimen_id
+  folds: 5
+
+models:
+  - linear_regression: {}
+  - ridge:
+      alpha: 1.0
+  - lasso:
+      alpha: 0.1
+  - pls:
+      components: 4
+  - svm: {}
+  - random_forest:
+      trees: 50
+  - gradient_boosting:
+      trees: 50
+
+run:
+  label: all 7 models multi-output test
+  seed: 42

@@ -1,0 +1,31 @@
+task: regression
+
+data:
+  file: synthetic_spectra.csv
+  inputs:
+    - wavelength_400
+    - wavelength_450
+    - wavelength_500
+    - wavelength_550
+    - wavelength_600
+    - wavelength_650
+    - wavelength_700
+    - wavelength_750
+  outputs:
+    - concentration
+
+split:
+  method: grouped
+  group_column: specimen_id
+  held_out_groups:
+    - SPEC_001
+    - SPEC_002
+  folds: 4
+
+models:
+  - ridge:
+      alpha: 1.0
+
+run:
+  label: step 3 combination held out groups test
+  seed: 42

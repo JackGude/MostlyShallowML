@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# generated results — baselines live in README.md
+dev_data/results.jsonl
+dev_data/runs.jsonl
+dev_data/predictions/
+dev_data/exported_*.py

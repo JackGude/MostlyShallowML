@@ -1,0 +1,28 @@
+task: regression
+
+data:
+  file: synthetic_spectra_splitcol.csv
+  inputs:
+    - wavelength_400
+    - wavelength_450
+    - wavelength_500
+    - wavelength_550
+    - wavelength_600
+    - wavelength_650
+    - wavelength_700
+    - wavelength_750
+  outputs:
+    - concentration
+
+split:
+  method: predefined
+  split_column: split_col
+  group_column: specimen_id
+
+models:
+  - ridge:
+      alpha: 1.0
+
+run:
+  label: step 3 predefined column split test
+  seed: 42

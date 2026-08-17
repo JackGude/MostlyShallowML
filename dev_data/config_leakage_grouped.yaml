@@ -1,0 +1,28 @@
+task: regression
+
+data:
+  file: synthetic_pure_leakage.csv
+  inputs:
+    - wavelength_400
+    - wavelength_450
+    - wavelength_500
+    - wavelength_550
+    - wavelength_600
+    - wavelength_650
+    - wavelength_700
+    - wavelength_750
+  outputs:
+    - concentration
+
+split:
+  method: grouped
+  group_column: specimen_id
+  folds: 5
+
+models:
+  - ridge:
+      alpha: 1.0
+
+run:
+  label: pure leakage discriminator - grouped split
+  seed: 42

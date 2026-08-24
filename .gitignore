@@ -10,3 +10,8 @@ dev_data/runs.jsonl
 dev_data/predictions/
 dev_data/models/
 dev_data/exported_*.py
+user_data/results.jsonl
+user_data/runs.jsonl
+user_data/predictions/
+user_data/models/
+user_data/exported_*.py

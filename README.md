@@ -101,7 +101,34 @@ All dev fixtures are **strictly immutable reference files**. Never edit or regen
 
 ---
 
-## 3. Command-Line Interface
+---
+
+## 3. Version 0.6 Features & Architecture
+
+### A. Output Groups & Wide Prediction Formatting
+- **Output Groups**: Output columns sharing physical units (e.g. 121 wavelength channels of a spectrum) are declared as named groups via string lists, globs (`"lcp_*"`), or group dictionaries.
+- **Wide Prediction Files**: Predictions are saved in wide CSV format (`predictions/predictions_{run_id}.csv`) containing `sample_id`, `group_value`, `actual_<col>`, and `predicted_<col>` columns, with rows ordered per sample.
+- **Group Metric Scoring**: Error metrics (MSE, RMSE, MAE) are evaluated over all flattened cells in the group, preserving the mathematical identity $\text{RMSE} = \sqrt{\text{MSE}}$. Normalized metrics ($R^2$) use **variance-weighted multi-output aggregation** ($1 - \sum_j \text{SSE}_j / \sum_j \text{SStot}_j$), measuring each column against its own mean to prevent between-column offset inflation while suppressing flat baseline channels.
+
+### B. Cost & Runtime Estimation
+- **Upfront Cost Reporting**: Before execution begins, the runner reports exact settings combinations, cross-validation folds, output groups, total records, and total model fit counts, alerting if total fits $\ge 100$.
+- **Separate-Mode Alerts**: Explicitly flags when separate per-column models (SVM, Random Forest, Gradient Boosting) will fit $K$ models per fold.
+- **Earned Runtime Projections**: After the first fold completes for each model family, measured runtime per fit is used to project remaining family time and total remaining run time.
+
+### C. Opt-In Model Saving & Storage Projections
+- **Opt-In by Default**: Model saving defaults to disabled (`run.save_models: false`) to prevent disk exhaustion when thousands of CV fold models are trained in separate mode across wide spectra.
+- **Artifact Shapes**: Joint models serialize a single `sklearn.pipeline.Pipeline`; separate-mode models serialize a `list[Pipeline]` (one per output channel).
+- **Storage Reporting**: When enabled, the runner measures the first serialized model file and projects total storage usage, alerting if projected disk usage exceeds 1 GB.
+- **Pruning Lifecycle**: `delete_run()` automatically purges all saved `.joblib` files associated with the run ID.
+
+### D. Automated Golden Baseline Verification
+- [`dev_data/golden_baselines.json`](dev_data/golden_baselines.json) captures full 64-bit IEEE float baselines for all 16 reference YAML configs.
+- Standalone verification script: `python dev_data/check_baselines.py` (asserts fixture fingerprints, target variances, fold scores, and strict coverage reconciliation at $10^{-9}$ tolerance).
+- Integrated into the pytest test suite via [`tests/test_golden_baselines.py`](tests/test_golden_baselines.py) with marker `@pytest.mark.golden`.
+
+---
+
+## 4. Command-Line Interface
 
 ```bash
 # Execute training run defined by config YAML
@@ -113,15 +140,19 @@ python -m mostlyshallowml export path/to/config.yaml --model ridge -o train_ridg
 # List all runs and statuses in a project directory
 python -m mostlyshallowml list-runs dev_data
 
-# Delete a run (removes results, run metadata, and predictions file)
+# Delete a run (removes results, run metadata, predictions file, and saved model files)
 python -m mostlyshallowml delete-run run_15553b5d --project-dir dev_data
 ```
 
 ---
 
-## 4. Test Suite Execution
+## 5. Test Suite Execution
 
 ```bash
+# Run full test suite including golden baseline verification (34 tests)
 python -m pytest -v
+
+# Run fast unit test suite (excludes slow golden fixture executions)
+python -m pytest -v -m "not golden"
 ```
 

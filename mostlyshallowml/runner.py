@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import time
 import uuid
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
@@ -35,6 +36,8 @@ def run_fold(
     run_id: str = "",
     predictions_file_path: str = "",
     task: str = "regression",
+    models_dir: Path | None = None,
+    models_rel_dir: str = "models",
 ) -> tuple[Pipeline | list[Pipeline], list[dict], list[dict]]:
     """Execute training and evaluation for a single cross-validation fold.
 
@@ -103,6 +106,16 @@ def run_fold(
         y_pred = np.column_stack([pipe.predict(X_test) for pipe in fitted_pipelines])
         fitted_obj = fitted_pipelines
 
+    # Save model file if models_dir is provided
+    saved_model_rel_path = None
+    if models_dir is not None:
+        models_dir.mkdir(parents=True, exist_ok=True)
+        fold_slug = str(fold_num).replace(" ", "_")
+        model_filename = f"{run_id}_{model_plugin.NAME}_{settings_id}_fold_{fold_slug}.joblib"
+        model_abs_path = models_dir / model_filename
+        joblib.dump(fitted_obj, model_abs_path)
+        saved_model_rel_path = f"{models_rel_dir}/{model_filename}"
+
     # Generate result record per OutputGroup
     for grp in output_groups:
         grp_col_indices = [all_output_cols.index(col_name) for col_name in grp.columns]
@@ -132,7 +145,7 @@ def run_fold(
             "scores": grp_scores,
             "time_taken": round(elapsed_time, 4),
             "status": "finished",
-            "saved_model_file": None,
+            "saved_model_file": saved_model_rel_path,
             "predictions_file": predictions_file_path,
         }
         result_records.append(record)
@@ -320,6 +333,8 @@ def run(config_path: str | Path) -> str:
                     run_id=run_id,
                     predictions_file_path=predictions_rel_path,
                     task=config.get("task", "regression"),
+                    models_dir=project_dir / "models",
+                    models_rel_dir="models",
                 )
 
                 for rec in result_records:

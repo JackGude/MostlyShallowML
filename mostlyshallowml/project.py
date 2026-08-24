@@ -142,9 +142,21 @@ def delete_run(project_dir: str | Path, run_id: str) -> dict[str, Any]:
         predictions_file.unlink()
         deleted_predictions = True
 
+    # 4. Delete saved model files
+    models_dir = proj_path / "models"
+    deleted_models_count = 0
+    if models_dir.exists():
+        for mf in list(models_dir.glob(f"{run_id}_*.joblib")):
+            try:
+                mf.unlink()
+                deleted_models_count += 1
+            except Exception:
+                pass
+
     return {
         "run_id": run_id,
         "deleted_results_records": deleted_results_count,
         "deleted_run_record": deleted_run_record,
         "deleted_predictions_file": deleted_predictions,
+        "deleted_model_files": deleted_models_count,
     }

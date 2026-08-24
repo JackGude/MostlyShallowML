@@ -6,8 +6,29 @@ Classical tabular regression and classification runner designed for rigorous sci
 
 ## 1. Execution Environment
 
-- **System Environment**: Runs within the `ml-box` distrobox container using system Python (`/usr/bin/python3`, Python 3.12.3).
-- **Core Dependencies**: `numpy`, `pandas`, `scikit-learn`, `pyyaml`, `openpyxl`, `pytest`.
+- **Python Environment**: Local virtual environment (`.venv`) using Python 3.12 (`Python 3.12.3`).
+- **Installed Dependencies (`pip freeze`)**:
+  ```text
+  colorama==0.4.6
+  et_xmlfile==2.0.0
+  iniconfig==2.3.0
+  joblib==1.5.3
+  narwhals==2.25.0
+  numpy==2.5.2
+  openpyxl==3.1.5
+  packaging==26.3
+  pandas==3.0.5
+  pluggy==1.6.0
+  Pygments==2.21.0
+  pytest==9.1.1
+  python-dateutil==2.9.0.post0
+  PyYAML==6.0.3
+  scikit-learn==1.9.0
+  scipy==1.18.0
+  six==1.17.0
+  threadpoolctl==3.6.0
+  tzdata==2026.3
+  ```
 
 ---
 
@@ -80,16 +101,16 @@ All dev fixtures are **strictly immutable reference files**. Never edit or regen
 
 ```bash
 # Execute training run defined by config YAML
-mostlyshallowml run path/to/config.yaml
+python -m mostlyshallowml run path/to/config.yaml
 
 # Export standalone reproducible Python script for a model run
-mostlyshallowml export path/to/config.yaml --model ridge -o train_ridge.py
+python -m mostlyshallowml export path/to/config.yaml --model ridge -o train_ridge.py
 
 # List all runs and statuses in a project directory
-mostlyshallowml list-runs dev_data
+python -m mostlyshallowml list-runs dev_data
 
 # Delete a run (removes results, run metadata, and predictions file)
-mostlyshallowml delete-run run_15553b5d --project-dir dev_data
+python -m mostlyshallowml delete-run run_15553b5d --project-dir dev_data
 ```
 
 ---
@@ -97,5 +118,6 @@ mostlyshallowml delete-run run_15553b5d --project-dir dev_data
 ## 4. Test Suite Execution
 
 ```bash
-distrobox enter ml-box -- python3 -m pytest -v
+python -m pytest -v
 ```
+

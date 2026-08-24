@@ -137,8 +137,8 @@ That expandability is why scores aren't fixed columns. If MSE, RMSE, MAE and R²
 
 **Rows are per output group.** An output group is a named set of columns that share units and get summarized together. Two shapes:
 
-- **Separate quantities** — concentration and density. Different units, different scales. Each is its own group of one column, and each gets its own row. Averaging a score across them would be meaningless.
-- **A vector quantity** — 121 wavelength points of one spectrum, or three polarization channels of 121 points each. Same physical quantity, same units, same scale. One group per spectrum, one row per group, with the score averaged across the columns inside it. That average is meaningful and it's the standard summary for spectral prediction.
+- **Separate quantities** — concentration and density. Different units, different scales. Each is its own group of one column, and each gets its own row. Combining scores across them would be meaningless.
+- **A vector quantity** — 121 wavelength points of one spectrum, or three polarization channels of 121 points each. Same physical quantity, same units, same scale. One group per spectrum, one row per group, with scores computed over all flattened cells in the group. That preserves mathematical consistency (such as $\text{RMSE} = \sqrt{\text{MSE}}$) and avoids baseline variance collapse in $R^2$.
 
 The distinction matters because it's the difference between a readable table and an unusable one. A model predicting 363 spectral columns produces 363 records per fold under a per-column rule — over twelve thousand records from a seven-model run — where the useful summary is three numbers. Grouping collapses that to one record per spectrum while losing nothing, because per-column detail stays available in the predictions file.
 
@@ -290,6 +290,8 @@ The dataset column in the results table is what makes this work. Every row recor
 **Everything about presenting results is its own sub-project**, deliberately not designed yet. A sweep of six PLS component counts across five folds and three outputs is ninety rows for one model family; a project's table will run to thousands. Making that legible needs expanding and collapsing, grouping, and plots of score against setting — and the right answers depend on what the data actually looks like.
 
 Two specific views are known to be needed and are deferred to that sub-project. **Error against wavelength**, computed from the stored predictions rather than the results table, since per-column detail deliberately isn't summarized there. And **per-output hyperparameter comparison**: when a model fits each output separately it still shares one settings dictionary across them, so the best setting for one output may detune another — the table can show that, but the display has to make it visible rather than burying it.
+
+**Aggregation across columns, like aggregation across folds, is not uniform across metrics.** Averaging per-column RMSE does not equal $\sqrt{\text{MSE}}$, and averaging per-column $R^2$ produces catastrophic negative values when near-flat spectral columns have zero variance. Group metrics must always be evaluated across the flattened set of all (sample, column) prediction cells rather than averaged per column.
 
 Which is the argument for the build order in section 9. Get the runner working, point it at real datasets, and generate a large messy results table first. Design the interface against that, not against a guess about it.
 

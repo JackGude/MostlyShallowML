@@ -1,0 +1,27 @@
+task: regression
+
+data:
+  file: synthetic_vector_output.csv
+  inputs:
+    - feat_1
+    - feat_2
+    - feat_3
+    - feat_4
+  outputs:
+    - group: spectrum
+      columns: "spec_*"
+
+split:
+  method: grouped
+  group_column: specimen_id
+  folds: 5
+
+models:
+  - ridge
+  - svm:
+      kernel: linear
+      C: 1.0
+
+run:
+  label: vector output group test - joint and separate
+  seed: 42

@@ -60,8 +60,8 @@ def test_resolve_output_groups_errors():
         resolve_output_groups(cols, [{"group": "G1", "columns": "nonexistent_*"}], "test.csv")
 
 
-def test_output_group_scoring_averages_across_columns():
-    """Verify that multi-column output group scores are the arithmetic mean of column scores."""
+def test_output_group_scoring_flattened_cells_and_rmse_identity():
+    """Verify that multi-column output group metrics are computed over flattened cells and RMSE == sqrt(MSE)."""
     ridge_plugin = get_model("ridge")
     settings = {"alpha": 1.0}
 
@@ -71,13 +71,14 @@ def test_output_group_scoring_averages_across_columns():
     y = pd.DataFrame({
         "spec_1": rng.randn(n_samples),
         "spec_2": rng.randn(n_samples) * 2.0,
+        "spec_flat": np.full(n_samples, 10.0),  # Flat baseline region with 0 variance
     })
 
     train_idx = np.arange(0, 20)
     test_idx = np.arange(20, 30)
 
-    # 1 group of 2 columns
-    group = OutputGroup(name="spectrum", columns=["spec_1", "spec_2"])
+    # 1 group of 3 columns
+    group = OutputGroup(name="spectrum", columns=["spec_1", "spec_2", "spec_flat"])
 
     pipeline, records, pred_rows = run_fold(
         model_plugin=ridge_plugin,
@@ -96,15 +97,28 @@ def test_output_group_scoring_averages_across_columns():
     assert len(records) == 1
     rec = records[0]
     assert rec["output"] == "spectrum"
-    assert rec["output_columns"] == 2
+    assert rec["output_columns"] == 3
 
-    # Verify score is mean of individual column MSEs
+    scores = rec["scores"]
+
+    # 1. Critical mathematical invariant: RMSE MUST equal sqrt(MSE)
+    assert np.isclose(scores["rmse"], np.sqrt(scores["mse"]), rtol=1e-12, atol=1e-12)
+
+    # 2. Verify score matches flattened cell computation
     y_pred = pipeline.predict(X.iloc[test_idx])
-    mse_1 = np.mean((y["spec_1"].iloc[test_idx].to_numpy() - y_pred[:, 0]) ** 2)
-    mse_2 = np.mean((y["spec_2"].iloc[test_idx].to_numpy() - y_pred[:, 1]) ** 2)
-    expected_group_mse = (mse_1 + mse_2) / 2.0
+    y_true_flat = y[["spec_1", "spec_2", "spec_flat"]].iloc[test_idx].to_numpy().ravel()
+    y_pred_flat = y_pred.ravel()
 
-    assert np.isclose(rec["scores"]["mse"], expected_group_mse)
+    expected_mse = float(np.mean((y_true_flat - y_pred_flat) ** 2))
+    expected_rmse = float(np.sqrt(expected_mse))
+    expected_mae = float(np.mean(np.abs(y_true_flat - y_pred_flat)))
+
+    assert np.isclose(scores["mse"], expected_mse, rtol=1e-12)
+    assert np.isclose(scores["rmse"], expected_rmse, rtol=1e-12)
+    assert np.isclose(scores["mae"], expected_mae, rtol=1e-12)
+    # R2 must be well-behaved and not a giant negative number from the flat column
+    assert not np.isnan(scores["r2"])
+    assert scores["r2"] > -10.0
 
 
 def test_wide_predictions_file_format():

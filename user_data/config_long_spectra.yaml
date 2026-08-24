@@ -1,0 +1,28 @@
+task: regression
+data:
+  file: metasurfaces_long.csv
+  inputs:
+    - Lambda
+    - p
+    - h
+    - l1
+    - l2
+    - w1
+    - w2
+  outputs:
+    - LCP
+    - RCP
+    - CD
+split:
+  method: random
+  folds: 5
+models:
+  - linear_regression
+  - ridge:
+      alpha: 1.0
+  - pls:
+      components: [1, 2, 4, 6]
+run:
+  label: "long format 86k rows - lambda as 7th input"
+  seed: 42
+  save_models: false

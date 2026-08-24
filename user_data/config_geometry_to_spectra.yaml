@@ -1,0 +1,29 @@
+task: regression
+data:
+  file: metasurfaces_wide.csv
+  inputs:
+    - p
+    - h
+    - l1
+    - l2
+    - w1
+    - w2
+  outputs:
+    - group: lcp
+      columns: "lcp_*"
+    - group: rcp
+      columns: "rcp_*"
+    - group: cd
+      columns: "cd_*"
+split:
+  method: random
+  folds: 5
+models:
+  - ridge:
+      alpha: 1.0
+  - pls:
+      components: [1, 2, 3, 4, 5, 6]
+run:
+  label: "geometry to full spectra - 3 groups of 121 cols - random 5-fold"
+  seed: 42
+  save_models: false

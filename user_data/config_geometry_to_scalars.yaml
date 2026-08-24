@@ -1,0 +1,32 @@
+task: regression
+data:
+  file: metasurfaces_wide.csv
+  inputs:
+    - p
+    - h
+    - l1
+    - l2
+    - w1
+    - w2
+  outputs:
+    - mean_lcp
+    - mean_rcp
+    - mean_cd
+split:
+  method: random
+  folds: 5
+models:
+  - linear_regression
+  - ridge:
+      alpha: 1.0
+  - lasso:
+      alpha: 0.01
+  - pls:
+      components: [1, 2, 3, 4, 5, 6]
+  - svm
+  - random_forest
+  - gradient_boosting
+run:
+  label: "geometry to scalar summaries - all 7 model families - random 5-fold"
+  seed: 42
+  save_models: false

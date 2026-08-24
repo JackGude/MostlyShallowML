@@ -3,8 +3,9 @@
 Asserts:
 1. Execution of every *.yaml config in dev_data/ without unhandled exceptions.
 2. Bit-exact and high-precision consistency (1e-9 tolerance) of fixture fingerprints,
-   target variances, per-fold scores, and pooled metrics across all reference runs.
-3. Explicit reporting of golden-covered configs vs execution-only configs.
+   target variances, per-fold scores, and pooled metrics across all reference runs,
+   keyed strictly by config filename.
+3. Strict reconciliation: golden_count + execution_only_count == total_yaml_count.
 """
 
 import json
@@ -43,6 +44,8 @@ def check_baselines(dev_dir: Path | str | None = None, execute_all_configs: bool
     print(f"=== 1. EXECUTING ALL {len(all_yaml_files)} REFERENCE CONFIGURATIONS IN {dev_dir.name} ===")
     print("=" * 80)
 
+    config_to_run_id = {}
+
     if execute_all_configs:
         # Clear existing dev_data runs and results to ensure fresh regeneration
         if runs_file.exists():
@@ -54,6 +57,7 @@ def check_baselines(dev_dir: Path | str | None = None, execute_all_configs: bool
             try:
                 print(f"  [RUNNING] {yf.name} ...")
                 run_id = run(yf)
+                config_to_run_id[yf.name] = run_id
                 print(f"  [SUCCESS] {yf.name} -> {run_id}")
             except Exception as e:
                 print(f"  [FATAL ERROR] {yf.name} failed execution: {e}", file=sys.stderr)
@@ -69,10 +73,10 @@ def check_baselines(dev_dir: Path | str | None = None, execute_all_configs: bool
     with open(results_file, "r", encoding="utf-8") as f:
         results = [json.loads(line) for line in f if line.strip()]
 
-    runs_by_label = {r["config"]["run"]["label"]: r for r in runs if "label" in r.get("config", {}).get("run", {})}
-    results_by_run = {}
+    runs_by_id = {r["run_id"]: r for r in runs}
+    results_by_id = {}
     for r in results:
-        results_by_run.setdefault(r["run_id"], []).append(r)
+        results_by_id.setdefault(r["run_id"], []).append(r)
 
     # 2. Verify Target Variances and Fingerprints
     print("\n" + "=" * 80)
@@ -107,25 +111,30 @@ def check_baselines(dev_dir: Path | str | None = None, execute_all_configs: bool
                 print(f"  [FAIL] Population variance mismatch for {fname}:{target}: {actual_pop_var} vs {exp_pop_var}")
                 all_passed = False
 
-    # 3. Verify Runs, Fold Results, and Pooled Metrics (TIGHT 1e-9 TOLERANCE)
+    # 3. Verify Runs, Fold Results, and Pooled Metrics (TIGHT 1e-9 TOLERANCE, KEYED BY CONFIG)
     print("\n" + "=" * 80)
     print("=== 3. VERIFYING RUNS AGAINST GOLDEN BASELINES (1e-9 TOLERANCE) ===")
     print("=" * 80)
 
-    golden_labels = set(golden.get("runs", {}).keys())
-    executed_labels = set(runs_by_label.keys())
+    golden_configs = set(golden.get("runs", {}).keys())
+    executed_configs = set(config_to_run_id.keys())
 
-    for lbl, golden_run in golden.get("runs", {}).items():
-        if lbl not in runs_by_label:
-            print(f"  [MISSING RUN] Run with label '{lbl}' not found in runs.jsonl")
+    for config_name, golden_run in golden.get("runs", {}).items():
+        if config_name not in config_to_run_id:
+            print(f"  [MISSING RUN] Config '{config_name}' was not executed")
             all_passed = False
             continue
 
-        actual_run = runs_by_label[lbl]
-        run_id = actual_run["run_id"]
-        actual_results = results_by_run.get(run_id, [])
+        run_id = config_to_run_id[config_name]
+        actual_run = runs_by_id.get(run_id)
+        if not actual_run:
+            print(f"  [MISSING RUN RECORD] Run record for {config_name} (ID: {run_id}) not found in runs.jsonl")
+            all_passed = False
+            continue
 
-        print(f"  [GOLDEN RUN: {lbl}] (ID: {run_id})")
+        actual_results = results_by_id.get(run_id, [])
+
+        print(f"  [GOLDEN CONFIG: {config_name}] (ID: {run_id})")
 
         # Check pooled metrics
         actual_pooled = {
@@ -171,18 +180,29 @@ def check_baselines(dev_dir: Path | str | None = None, execute_all_configs: bool
                         print(f"    [FAIL] Fold {key} metric '{m_name}': actual={act_val} vs expected={exp_val}")
                         all_passed = False
 
-    # 4. Coverage Summary
+    # 4. Strict Coverage & Reconciliation Summary
     print("\n" + "=" * 80)
-    print("=== 4. CONFIGURATION COVERAGE SUMMARY ===")
+    print("=== 4. CONFIGURATION COVERAGE & RECONCILIATION SUMMARY ===")
     print("=" * 80)
-    print(f"Total YAML configs in dev_data/: {len(all_yaml_files)}")
-    print(f"  - Golden-covered runs (full float verification): {len(golden_labels)}")
-    for lbl in sorted(list(golden_labels)):
-        print(f"      * [Golden] '{lbl}'")
-    execution_only = executed_labels - golden_labels
-    print(f"  - Execution-verified runs: {len(execution_only)}")
-    for lbl in sorted(list(execution_only)):
-        print(f"      * [Exec Only] '{lbl}'")
+    total_count = len(all_yaml_files)
+    golden_count = len(golden_configs.intersection(executed_configs))
+    execution_only = executed_configs - golden_configs
+    execution_only_count = len(execution_only)
+
+    print(f"Total YAML configs in dev_data/: {total_count}")
+    print(f"  - Golden-covered runs (full float verification at 1e-9): {golden_count}")
+    for cfg in sorted(list(golden_configs.intersection(executed_configs))):
+        print(f"      * [Golden] {cfg}")
+    print(f"  - Execution-only verified runs: {execution_only_count}")
+    for cfg in sorted(list(execution_only)):
+        print(f"      * [Exec Only] {cfg}")
+
+    # Strict reconciliation check
+    if golden_count + execution_only_count != total_count:
+        print(f"\n[RECONCILIATION ERROR] Reconciled count ({golden_count} + {execution_only_count} = {golden_count + execution_only_count}) != total YAML count ({total_count})!", file=sys.stderr)
+        all_passed = False
+    else:
+        print(f"\n[RECONCILIATION CHECK PASSED] {golden_count} golden + {execution_only_count} execution-only == {total_count} total.")
 
     print(f"\nOVERALL BASELINE REPRODUCTION STATUS: {'PASSED' if all_passed else 'FAILED'}")
     return all_passed

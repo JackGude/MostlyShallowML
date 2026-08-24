@@ -291,6 +291,7 @@ def run(config_path: str | Path) -> str:
 
     family_completed_fits = {}
     family_first_fit_reported = set()
+    family_rates = {}
 
     for model_plugin, resolved_settings, settings_id in combinations:
         m_name = model_plugin.NAME
@@ -333,11 +334,22 @@ def run(config_path: str | Path) -> str:
                 if m_name not in family_first_fit_reported:
                     family_first_fit_reported.add(m_name)
                     time_per_fit = elapsed_sec / fold_fits if fold_fits > 0 else elapsed_sec
+                    family_rates[m_name] = time_per_fit
                     rem_family_fits = family_total_fits[m_name] - family_completed_fits[m_name]
-                    rem_sec = rem_family_fits * time_per_fit
+                    rem_family_sec = rem_family_fits * time_per_fit
+
+                    # Calculate total remaining run estimate across all families
+                    default_rate = float(np.mean(list(family_rates.values()))) if family_rates else time_per_fit
+                    total_rem_sec = 0.0
+                    for fam, fam_total in family_total_fits.items():
+                        fam_done = family_completed_fits.get(fam, 0)
+                        fam_rem = fam_total - fam_done
+                        rate = family_rates.get(fam, default_rate)
+                        total_rem_sec += fam_rem * rate
+
                     print(
                         f"  [Estimate] {m_name} first fold completed in {elapsed_sec:.3f}s "
-                        f"({time_per_fit:.4f}s/fit). Estimated {m_name} remaining: ~{rem_sec:.1f}s"
+                        f"({time_per_fit:.4f}s/fit). Remaining: ~{rem_family_sec:.1f}s for {m_name} | ~{total_rem_sec:.1f}s total run"
                     )
 
                 print(f"  [Fold {fold_num}/{len(splits)}] {m_name} (settings: {settings_id}) finished.")

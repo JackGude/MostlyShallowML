@@ -27,7 +27,7 @@ def get_dataset_variances_table(dev_dir: Path) -> str:
         ("synthetic_spectra_splitcol.csv", ["concentration"]),
         ("synthetic_train.csv", ["concentration"]),
         ("synthetic_test.csv", ["concentration"]),
-        ("synthetic_vector_output.csv", ["spec_1", "spec_2", "spec_3", "spec_4", "spec_5"]),
+        ("synthetic_vector_spectral.csv", ["spec_1", "spec_2", "spec_3", "spec_4", "spec_5"]),
     ]
 
     for fname, targets in fixtures:
@@ -234,7 +234,7 @@ def get_vector_output_table(runs_by_label: dict, results_by_run: dict) -> str:
         if r.get("status") == "finished" and "mse" in r.get("scores", {}):
             fold_mses.setdefault(key, []).append(r["scores"]["mse"])
 
-    lines = ["### 6. Vector Output Group Baselines (`synthetic_vector_output.csv`)\n"]
+    lines = ["### 6. Vector Output Group Baselines (`synthetic_vector_spectral.csv`)\n"]
     lines.append(f"Evaluated on run `{run_id}` across 5 grouped folds (seed 42, 5 output columns in group `spectrum`):\n")
     lines.append("| Model | Settings ID | Output Group | Output Cols | Mode | Pooled MSE | Mean Fold MSE | Pooled RMSE | $\\sqrt{\\text{Pooled MSE}}$ | Pooled MAE | Pooled $R^2$ |")
     lines.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")

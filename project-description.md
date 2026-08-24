@@ -106,7 +106,7 @@ There are **two files**, not one. Facts about a whole run go in one; facts that 
 | Library versions | scikit-learn and the tool's own version |
 | Folds attempted, folds completed | Counts |
 
-**`results.jsonl` — one record per model, per settings combination, per fold, per output:**
+**`results.jsonl` — one record per model, per settings combination, per fold, per output group:**
 
 | Field | What it holds |
 |---|---|
@@ -116,7 +116,8 @@ There are **two files**, not one. Facts about a whole run go in one; facts that 
 | Settings ID | Short identifier for this exact combination — see below |
 | Fold | Which fold, or "held-out test set" |
 | Training rows / test rows | How many samples on each side |
-| Output column | Which output this record's scores refer to |
+| Output | The output group this record's scores refer to |
+| Output columns | How many columns the group contains |
 | Output mode | Joint or separate — see section 6a |
 | Scores | Every metric, as a set of name-and-value pairs |
 | Time taken | Seconds to fit |
@@ -134,7 +135,14 @@ Metrics are a list you can extend, exactly like the model families: each entry i
 
 That expandability is why scores aren't fixed columns. If MSE, RMSE, MAE and R² were four named columns, adding a fifth metric would mean changing the shape of every results table that already exists. Instead each row carries its scores as a set of name-and-value pairs, and the interface turns whatever names it finds into columns on screen.
 
-**Rows are per output column.** With three outputs selected you get three rows per model per fold, one for each. Scores are only meaningful per output — an MSE averaged across concentration and temperature means nothing.
+**Rows are per output group.** An output group is a named set of columns that share units and get summarized together. Two shapes:
+
+- **Separate quantities** — concentration and density. Different units, different scales. Each is its own group of one column, and each gets its own row. Averaging a score across them would be meaningless.
+- **A vector quantity** — 121 wavelength points of one spectrum, or three polarization channels of 121 points each. Same physical quantity, same units, same scale. One group per spectrum, one row per group, with the score averaged across the columns inside it. That average is meaningful and it's the standard summary for spectral prediction.
+
+The distinction matters because it's the difference between a readable table and an unusable one. A model predicting 363 spectral columns produces 363 records per fold under a per-column rule — over twelve thousand records from a seven-model run — where the useful summary is three numbers. Grouping collapses that to one record per spectrum while losing nothing, because per-column detail stays available in the predictions file.
+
+**Per-column detail is a plot, not a table row.** Error against wavelength is a curve, computed from the stored predictions when the interface asks for it. That's the right home for it: a summary table answers "which model is better," a curve answers "where in the spectrum does it fail." Both are needed; only one belongs in the results table.
 
 **Why two files: completion is recorded by absence.** Whether a run finished isn't known until it finishes, so it can't be a field on rows written along the way — that would mean going back to rewrite them, which throws away the crash-safety that motivated this format. Instead the run record is written at the end. **A run ID appearing in `results.jsonl` with no matching record in `runs.jsonl` is an incomplete run.** A process that gets killed leaves exactly that state on its own, with no cleanup step and nothing to repair.
 
@@ -146,7 +154,11 @@ This matters because an average across three finished folds is not comparable to
 
 **Dataset fingerprint** is what makes reusing a seed trustworthy. The same seed splits the same data identically — but if rows were added or reordered between runs, the same seed produces different folds. Recording a fingerprint of the file means the tool can tell you when two runs aren't actually comparable, instead of leaving you to notice.
 
-**Predictions** are kept because for spectral work the useful question is often "which specific samples does this model get wrong," which a summary score can't answer. One file per run, not per fold — a forty-combination sweep across five folds would otherwise leave two hundred files. Columns: run ID, model, settings ID, fold, output column, sample identifier, group value, actual, predicted.
+**Predictions** are kept because for spectral work the useful question is often "which specific samples does this model get wrong," which a summary score can't answer. One file per run, not per fold — a forty-combination sweep across five folds would otherwise leave two hundred files.
+
+**Stored wide, not long.** One row per sample per settings combination; identifying fields written once on that row; one column per output column, twice over — predicted and actual. A long format that repeated the run ID, model, settings ID, fold, sample identifier and group value alongside every individual predicted value would write roughly eight times the bytes on a 363-column problem: about 140 MB for a single run, over a gigabyte for a modest sweep. Wide format puts the same numbers in roughly 18 MB.
+
+Row fields: run ID, model, settings ID, fold, sample identifier, group value. Then the value columns.
 
 The sample identifier must be **stable and meaningful** — the original row index in the source file, plus the group column value where one exists. A position within a fold cannot answer "which specimens fail," which is the entire reason for keeping this.
 
@@ -159,9 +171,28 @@ task: regression
 
 data:
   file: spectra_batch3.xlsx
-  inputs: [wavelength_400 ... wavelength_1100]
+  inputs: ["wavelength_*"]
   outputs: [concentration]
+```
 
+Or, for a vector-valued output — three polarization channels of 121 wavelength points each:
+
+```
+data:
+  file: metasurface_sweep.csv
+  inputs: [pitch, height, gap, duty_cycle]
+  outputs:
+    - group: LCP
+      columns: "lcp_*"
+    - group: RCP
+      columns: "rcp_*"
+    - group: CD
+      columns: "cd_*"
+```
+
+A plain list of column names means one group per column, which is the right reading for separate quantities. The grouped form is for a set of columns that are one quantity measured repeatedly.
+
+```
 split:
   method: grouped
   group_column: specimen_id
@@ -258,9 +289,7 @@ The dataset column in the results table is what makes this work. Every row recor
 
 **Everything about presenting results is its own sub-project**, deliberately not designed yet. A sweep of six PLS component counts across five folds and three outputs is ninety rows for one model family; a project's table will run to thousands. Making that legible needs expanding and collapsing, grouping, and plots of score against setting — and the right answers depend on what the data actually looks like.
 
-**On aggregating metrics across folds:** Aggregation is not uniform across metrics. While MSE, RMSE, and MAE can be averaged across equal-sized folds, R² cannot be averaged across folds — under grouped splitting, a fold's local target variance may be tiny (e.g. holding out two specimens with near-identical concentrations), producing an artificially low or negative within-fold R² despite low prediction error. The comparison view must use pooled metrics (evaluating all concatenated cross-validation predictions once against full target variance) rather than fold means.
-
-**On per-output hyperparameter tuning constraints:** In multi-output tasks evaluated in separate mode (such as SVM or Gradient Boosting), each target column receives its own dedicated model fit, but all outputs share the same global hyperparameter settings dictionary. Empirical sweeps show that different physical targets often prefer different hyperparameter regimes (e.g., in SVM, `concentration` may perform optimally at `C=1.0` while `density` achieves peak R² at `C=100.0`). Under current architecture, choosing a single global setting balances across targets but prevents independent per-output hyperparameter optimization. This is a known design constraint relevant to the comparison view and suggests a future per-output sweep/configuration feature in post-v1.0.
+Two specific views are known to be needed and are deferred to that sub-project. **Error against wavelength**, computed from the stored predictions rather than the results table, since per-column detail deliberately isn't summarized there. And **per-output hyperparameter comparison**: when a model fits each output separately it still shares one settings dictionary across them, so the best setting for one output may detune another — the table can show that, but the display has to make it visible rather than burying it.
 
 Which is the argument for the build order in section 9. Get the runner working, point it at real datasets, and generate a large messy results table first. Design the interface against that, not against a guess about it.
 
@@ -281,6 +310,18 @@ Not one script, and not twenty. Seven pieces, each with one job:
 **The dependency direction is one-way.** The runner uses everything; nothing uses the runner. If a model file ever needs to import from the runner, something has gone wrong and should be fixed rather than worked around.
 
 **Validation happens before anything runs.** The config is checked against the registries first — model names exist, settings are recognized, the group column is present in the data, output columns aren't also listed as inputs. A typo should fail in one second, not forty minutes into a sweep.
+
+### Telling the user what a run will cost
+
+Before the first fit, the runner prints what the run entails. This has two parts, and they differ in reliability.
+
+**Exact, and free to compute:** the number of settings combinations, folds, output groups, records to be written, and — most importantly — **model fits**. Fit count is the number that surprises people. A model that fits one output at a time, applied to a 363-column spectral output across five folds, performs 1,815 fits per settings combination rather than five. That figure should be stated plainly, and flagged when it crosses a threshold, because it's the difference between a run finishing during a coffee break and running overnight.
+
+**Approximate, and earned rather than predicted:** wall-clock time. The runner does not guess up front. Instead, once the first fit of each model family completes, it revises and prints an estimate from the measured time. Nothing is wasted, the estimate improves as the run proceeds, and no fictitious number is ever displayed.
+
+Two refinements worth having. The results table already records the time taken for every fit ever performed, so a project with history can offer an estimate before the first fit by looking at comparable past records — same model, similar row and column counts. And a dry-run mode can perform one fit per model family, report the projection, and write nothing.
+
+Estimates are always labelled as estimates. Fit time doesn't scale linearly for every method — support vector machines grow faster than linearly with sample count — and parallel execution means total fit time isn't wall time. An honest rough figure is useful; a precise-looking wrong one is worse than none.
 
 ### Plugins: models
 

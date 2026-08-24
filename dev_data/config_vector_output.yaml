@@ -1,7 +1,7 @@
 task: regression
 
 data:
-  file: synthetic_vector_output.csv
+  file: synthetic_vector_spectral.csv
   inputs:
     - feat_1
     - feat_2

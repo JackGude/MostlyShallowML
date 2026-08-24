@@ -1,7 +1,10 @@
 """Automated verification of MostlyShallowML runs against golden_baselines.json.
 
-Asserts bit-exact and high-precision consistency of fixture fingerprints,
-target variances, per-fold scores, and pooled metrics across all reference runs.
+Asserts:
+1. Execution of every *.yaml config in dev_data/ without unhandled exceptions.
+2. Bit-exact and high-precision consistency (1e-9 tolerance) of fixture fingerprints,
+   target variances, per-fold scores, and pooled metrics across all reference runs.
+3. Explicit reporting of golden-covered configs vs execution-only configs.
 """
 
 import json
@@ -12,9 +15,10 @@ import numpy as np
 import pandas as pd
 
 from mostlyshallowml.data import compute_file_fingerprint
+from mostlyshallowml.runner import run
 
 
-def check_baselines(dev_dir: Path | str | None = None) -> bool:
+def check_baselines(dev_dir: Path | str | None = None, execute_all_configs: bool = True) -> bool:
     if dev_dir is None:
         dev_dir = Path(__file__).parent.resolve()
     else:
@@ -31,6 +35,30 @@ def check_baselines(dev_dir: Path | str | None = None) -> bool:
     with open(golden_file, "r", encoding="utf-8") as f:
         golden = json.load(f)
 
+    all_passed = True
+
+    # 1. Discover and execute all *.yaml configs in dev_data/
+    all_yaml_files = sorted(list(dev_dir.glob("*.yaml")))
+    print("=" * 80)
+    print(f"=== 1. EXECUTING ALL {len(all_yaml_files)} REFERENCE CONFIGURATIONS IN {dev_dir.name} ===")
+    print("=" * 80)
+
+    if execute_all_configs:
+        # Clear existing dev_data runs and results to ensure fresh regeneration
+        if runs_file.exists():
+            runs_file.unlink()
+        if results_file.exists():
+            results_file.unlink()
+
+        for yf in all_yaml_files:
+            try:
+                print(f"  [RUNNING] {yf.name} ...")
+                run_id = run(yf)
+                print(f"  [SUCCESS] {yf.name} -> {run_id}")
+            except Exception as e:
+                print(f"  [FATAL ERROR] {yf.name} failed execution: {e}", file=sys.stderr)
+                all_passed = False
+
     if not runs_file.exists() or not results_file.exists():
         print(f"Error: runs.jsonl or results.jsonl missing in {dev_dir}", file=sys.stderr)
         return False
@@ -46,10 +74,10 @@ def check_baselines(dev_dir: Path | str | None = None) -> bool:
     for r in results:
         results_by_run.setdefault(r["run_id"], []).append(r)
 
-    all_passed = True
-
-    # 1. Verify Target Variances and Fingerprints
-    print("=== 1. VERIFYING FIXTURE FINGERPRINTS & TARGET VARIANCES ===")
+    # 2. Verify Target Variances and Fingerprints
+    print("\n" + "=" * 80)
+    print("=== 2. VERIFYING FIXTURE FINGERPRINTS & TARGET VARIANCES ===")
+    print("=" * 80)
     for fname, var_info in golden.get("variances", {}).items():
         fpath = dev_dir / fname
         if not fpath.exists():
@@ -72,15 +100,21 @@ def check_baselines(dev_dir: Path | str | None = None) -> bool:
             exp_sample_var = target_vars["sample_var_ddof_1"]
             exp_pop_var = target_vars["pop_var_ddof_0"]
 
-            if not np.isclose(actual_sample_var, exp_sample_var, rtol=1e-7):
+            if not np.isclose(actual_sample_var, exp_sample_var, rtol=1e-9, atol=1e-9):
                 print(f"  [FAIL] Sample variance mismatch for {fname}:{target}: {actual_sample_var} vs {exp_sample_var}")
                 all_passed = False
-            if not np.isclose(actual_pop_var, exp_pop_var, rtol=1e-7):
+            if not np.isclose(actual_pop_var, exp_pop_var, rtol=1e-9, atol=1e-9):
                 print(f"  [FAIL] Population variance mismatch for {fname}:{target}: {actual_pop_var} vs {exp_pop_var}")
                 all_passed = False
 
-    # 2. Verify Runs, Fold Results, and Pooled Metrics
-    print("\n=== 2. VERIFYING RUNS AGAINST GOLDEN BASELINES ===")
+    # 3. Verify Runs, Fold Results, and Pooled Metrics (TIGHT 1e-9 TOLERANCE)
+    print("\n" + "=" * 80)
+    print("=== 3. VERIFYING RUNS AGAINST GOLDEN BASELINES (1e-9 TOLERANCE) ===")
+    print("=" * 80)
+
+    golden_labels = set(golden.get("runs", {}).keys())
+    executed_labels = set(runs_by_label.keys())
+
     for lbl, golden_run in golden.get("runs", {}).items():
         if lbl not in runs_by_label:
             print(f"  [MISSING RUN] Run with label '{lbl}' not found in runs.jsonl")
@@ -91,7 +125,7 @@ def check_baselines(dev_dir: Path | str | None = None) -> bool:
         run_id = actual_run["run_id"]
         actual_results = results_by_run.get(run_id, [])
 
-        print(f"  [RUN: {lbl}] (ID: {run_id})")
+        print(f"  [GOLDEN RUN: {lbl}] (ID: {run_id})")
 
         # Check pooled metrics
         actual_pooled = {
@@ -107,7 +141,7 @@ def check_baselines(dev_dir: Path | str | None = None) -> bool:
             act_scores = actual_pooled[key]
             for m_name, exp_val in exp_p["pooled_scores"].items():
                 act_val = act_scores.get(m_name)
-                if act_val is None or not np.isclose(act_val, exp_val, rtol=1e-6, atol=1e-6):
+                if act_val is None or not np.isclose(act_val, exp_val, rtol=1e-9, atol=1e-9):
                     print(f"    [FAIL] Pooled {key} metric '{m_name}': actual={act_val} vs expected={exp_val}")
                     all_passed = False
 
@@ -133,9 +167,22 @@ def check_baselines(dev_dir: Path | str | None = None) -> bool:
             else:
                 for m_name, exp_val in exp_fold.get("scores", {}).items():
                     act_val = act_rec.get("scores", {}).get(m_name)
-                    if act_val is None or not np.isclose(act_val, exp_val, rtol=1e-6, atol=1e-6):
+                    if act_val is None or not np.isclose(act_val, exp_val, rtol=1e-9, atol=1e-9):
                         print(f"    [FAIL] Fold {key} metric '{m_name}': actual={act_val} vs expected={exp_val}")
                         all_passed = False
+
+    # 4. Coverage Summary
+    print("\n" + "=" * 80)
+    print("=== 4. CONFIGURATION COVERAGE SUMMARY ===")
+    print("=" * 80)
+    print(f"Total YAML configs in dev_data/: {len(all_yaml_files)}")
+    print(f"  - Golden-covered runs (full float verification): {len(golden_labels)}")
+    for lbl in sorted(list(golden_labels)):
+        print(f"      * [Golden] '{lbl}'")
+    execution_only = executed_labels - golden_labels
+    print(f"  - Execution-verified runs: {len(execution_only)}")
+    for lbl in sorted(list(execution_only)):
+        print(f"      * [Exec Only] '{lbl}'")
 
     print(f"\nOVERALL BASELINE REPRODUCTION STATUS: {'PASSED' if all_passed else 'FAILED'}")
     return all_passed

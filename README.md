@@ -36,6 +36,9 @@ Classical tabular regression and classification runner designed for rigorous sci
 
 All dev fixtures are **strictly immutable reference files**. Never edit or regenerate these files in place. If a new experimental setup or target is needed, create a new file with a distinct filename.
 
+> [!NOTE]
+> In v0.5, `dev_data/config_multioutput_sweep.yaml` was committed referencing `synthetic_spectra.csv` while requesting `[concentration, density]`, which caused an upfront validation failure because `synthetic_spectra.csv` is a single-target fixture. In v0.6, this config was corrected to point to `synthetic_spectra_multioutput.csv`.
+
 ### A. Complete Reference Fixture Inventory
 | Fixture Filename | Rows | Cols | SHA-256 Fingerprint | Purpose & Description |
 | :--- | :--- | :--- | :--- | :--- |
@@ -47,6 +50,7 @@ All dev fixtures are **strictly immutable reference files**. Never edit or regen
 | `dev_data/synthetic_train.csv` | 40 | 11 | `5030b150d55f47a1f2713eb8b4ad8d6ccf99e09524367258ed89f1f28a73b329` | Predefined split primary training file fixture (40 training rows across 8 specimens). |
 | `dev_data/synthetic_test.csv` | 10 | 11 | `f71a39edd95b0b6b36ef628b0d8ce2d5cc43ea5bdc16b5b4abc9ebd5893e232a` | Predefined split secondary test file fixture (10 held-out test rows across 2 specimens). |
 | `dev_data/synthetic_vector_output.csv` | 50 | 10 | `ad584e1a3df1f4d6ad83027847db65727ea259c6a80e01e2bde2dfdeed74be91` | Multi-column vector output group fixture (4 features, 5-channel spectral target `spec_*` for output group testing). |
+| `dev_data/synthetic_vector_spectral.csv` | 50 | 10 | `809f408b0c844630701edceb2f05caaf4efbb555905c0db0a26e54e4e6905301` | Multi-column spectral group fixture containing a flat baseline channel (`spec_5`) to verify robust flattened-$R^2$ calculation. |
 
 ### B. Target Variances
 | Fixture | Target | Sample Var (`ddof=1`) | Population Var (`ddof=0`) |

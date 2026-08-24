@@ -249,15 +249,51 @@ def run(config_path: str | Path) -> str:
             settings_id = compute_settings_id(model_name, resolved_settings)
             combinations.append((model_plugin, resolved_settings, settings_id))
 
+    # Calculate exact fit counts up front
+    total_cols_count = len(dataset.output_cols)
+    total_fits = 0
+    family_total_fits = {}
+    family_fits_per_fold = {}
+    separate_models = set()
+
+    for model_plugin, resolved_settings, settings_id in combinations:
+        m_name = model_plugin.NAME
+        if model_plugin.SUPPORTS_MULTIOUTPUT:
+            fits_per_fold = 1
+        else:
+            fits_per_fold = total_cols_count
+            if total_cols_count > 1:
+                separate_models.add(m_name)
+
+        comb_fits = fits_per_fold * len(splits)
+        total_fits += comb_fits
+        family_total_fits[m_name] = family_total_fits.get(m_name, 0) + comb_fits
+        family_fits_per_fold[m_name] = fits_per_fold
+
     records_expected = len(combinations) * len(splits) * len(dataset.output_groups)
     records_written = 0
 
-    print(f"Starting run {run_id}: {len(combinations)} combination(s), {len(splits)} fold(s), {len(dataset.output_groups)} output group(s) -> {records_expected} expected result record(s).")
+    print("=" * 60)
+    print(f"Starting run {run_id}:")
+    print(f"  - Settings combinations: {len(combinations)}")
+    print(f"  - Cross-validation folds: {len(splits)}")
+    print(f"  - Output groups: {len(dataset.output_groups)} ({total_cols_count} total columns)")
+    print(f"  - Total records to write: {records_expected}")
+    print(f"  - Total model fits: {total_fits}")
+    if separate_models:
+        print(f"  - Separate-mode models ({', '.join(sorted(list(separate_models)))}): {total_cols_count} fits per fold.")
+    if total_fits >= 100:
+        print(f"  [ALERT] High fit count: {total_fits} model fits scheduled. Execution may take significant time.")
+    print("=" * 60)
 
     metrics = get_metrics_for_task(config.get("task", "regression"), project_dir)
     pooled_metrics = []
 
+    family_completed_fits = {}
+    family_first_fit_reported = set()
+
     for model_plugin, resolved_settings, settings_id in combinations:
+        m_name = model_plugin.NAME
         comb_cv_predictions = []
         comb_predefined_predictions = []
 
@@ -290,7 +326,21 @@ def run(config_path: str | Path) -> str:
                 else:
                     comb_predefined_predictions.extend(pred_rows)
 
-                print(f"  [Fold {fold_num}/{len(splits)}] {model_plugin.NAME} (settings: {settings_id}) finished.")
+                fold_fits = family_fits_per_fold[m_name]
+                family_completed_fits[m_name] = family_completed_fits.get(m_name, 0) + fold_fits
+                elapsed_sec = result_records[0]["time_taken"] if result_records else 0.0
+
+                if m_name not in family_first_fit_reported:
+                    family_first_fit_reported.add(m_name)
+                    time_per_fit = elapsed_sec / fold_fits if fold_fits > 0 else elapsed_sec
+                    rem_family_fits = family_total_fits[m_name] - family_completed_fits[m_name]
+                    rem_sec = rem_family_fits * time_per_fit
+                    print(
+                        f"  [Estimate] {m_name} first fold completed in {elapsed_sec:.3f}s "
+                        f"({time_per_fit:.4f}s/fit). Estimated {m_name} remaining: ~{rem_sec:.1f}s"
+                    )
+
+                print(f"  [Fold {fold_num}/{len(splits)}] {m_name} (settings: {settings_id}) finished.")
 
             except Exception as e:
                 print(f"  [Fold {fold_num}/{len(splits)}] {model_plugin.NAME} (settings: {settings_id}) FAILED: {e}")

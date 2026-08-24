@@ -38,9 +38,10 @@ def sanitize_for_json(data: Any) -> Any:
 class ResultsWriter:
     """Manages appending fold records, writing per-sample predictions, and recording run completion."""
 
-    def __init__(self, project_dir: str | Path, run_id: str):
+    def __init__(self, project_dir: str | Path, run_id: str, output_cols: list[str] | None = None):
         self.project_dir = Path(project_dir)
         self.run_id = run_id
+        self.output_cols = list(output_cols) if output_cols is not None else []
 
         self.runs_file = self.project_dir / "runs.jsonl"
         self.results_file = self.project_dir / "results.jsonl"
@@ -51,21 +52,21 @@ class ResultsWriter:
         self._init_predictions_file()
 
     def _init_predictions_file(self):
-        """Initialize predictions CSV header if file does not exist."""
+        """Initialize wide predictions CSV header if file does not exist."""
         if not self.predictions_file.exists():
             with open(self.predictions_file, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
-                writer.writerow([
+                headers = [
                     "run_id",
                     "model",
                     "settings_id",
                     "fold",
-                    "output_column",
                     "sample_id",
                     "group_value",
-                    "actual",
-                    "predicted",
-                ])
+                ]
+                for col in self.output_cols:
+                    headers.extend([f"actual_{col}", f"predicted_{col}"])
+                writer.writerow(headers)
 
     def append_result(self, record: dict):
         """Append a single fold result record to results.jsonl.
@@ -77,27 +78,33 @@ class ResultsWriter:
             f.write(json.dumps(clean_record, allow_nan=False) + "\n")
 
     def append_predictions(self, rows: list[dict]):
-        """Append sample prediction rows to the run predictions CSV file.
+        """Append sample prediction rows to the wide run predictions CSV file.
 
-        Each row dict must contain:
-        model, settings_id, fold, output_column, sample_id, group_value, actual, predicted
+        Each row dict contains:
+        model, settings_id, fold, sample_id, group_value, actuals, predictions
         """
         if not rows:
             return
         with open(self.predictions_file, "a", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             for r in rows:
-                writer.writerow([
+                row_vals = [
                     self.run_id,
                     r["model"],
                     r["settings_id"],
                     r["fold"],
-                    r["output_column"],
                     r["sample_id"],
                     r.get("group_value", ""),
-                    r["actual"],
-                    r["predicted"],
-                ])
+                ]
+                for col in self.output_cols:
+                    if "actuals" in r:
+                        row_vals.extend([r["actuals"].get(col, ""), r["predictions"].get(col, "")])
+                    else:
+                        row_vals.extend([
+                            r.get(f"actual_{col}", r.get("actual", "")),
+                            r.get(f"predicted_{col}", r.get("predicted", "")),
+                        ])
+                writer.writerow(row_vals)
 
     def write_run_record(
         self,

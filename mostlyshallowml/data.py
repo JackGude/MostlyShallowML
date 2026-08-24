@@ -50,6 +50,14 @@ def _read_dataframe(file_path: str | Path) -> pd.DataFrame:
 
 
 @dataclass
+class OutputGroup:
+    """Container defining a named group of output columns that share scale/units."""
+
+    name: str
+    columns: list[str]
+
+
+@dataclass
 class LoadedDataset:
     """Container holding loaded features, targets, group values, and metadata."""
 
@@ -66,6 +74,7 @@ class LoadedDataset:
     test_fingerprint: str | None = None
     input_cols: list[str] | None = None
     output_cols: list[str] | None = None
+    output_groups: list[OutputGroup] | None = None
 
     @property
     def total_rows(self) -> int:
@@ -98,13 +107,77 @@ def resolve_input_columns(df_columns: list[str] | pd.Index, input_specs: list[st
     return resolved
 
 
+def resolve_output_groups(
+    df_columns: list[str] | pd.Index,
+    output_specs: list[str | dict],
+    filename: str,
+) -> list[OutputGroup]:
+    """Expand output column names, globs, or group dictionaries into OutputGroup objects.
+
+    Parameters
+    ----------
+    df_columns : list[str] or pd.Index
+        Columns present in the DataFrame.
+    output_specs : list
+        List of column strings, glob patterns, or group dictionaries.
+    filename : str
+        Dataset filename for error messages.
+
+    Returns
+    -------
+    list[OutputGroup]
+        List of resolved OutputGroup instances.
+    """
+    resolved_groups: list[OutputGroup] = []
+    seen_group_names = set()
+    all_assigned_cols = set()
+    cols_list = list(df_columns)
+
+    for spec in output_specs:
+        if isinstance(spec, str):
+            matched = resolve_input_columns(cols_list, [spec], filename)
+            for col in matched:
+                if col in seen_group_names:
+                    raise ValueError(f"Duplicate output group name '{col}' in dataset '{filename}'.")
+                if col in all_assigned_cols:
+                    raise ValueError(f"Output column '{col}' is assigned to multiple output groups in dataset '{filename}'.")
+                seen_group_names.add(col)
+                all_assigned_cols.add(col)
+                resolved_groups.append(OutputGroup(name=col, columns=[col]))
+        elif isinstance(spec, dict):
+            group_name = spec["group"]
+            if group_name in seen_group_names:
+                raise ValueError(f"Duplicate output group name '{group_name}' in dataset '{filename}'.")
+            seen_group_names.add(group_name)
+
+            col_specs = spec["columns"]
+            if isinstance(col_specs, str):
+                col_specs = [col_specs]
+
+            matched = resolve_input_columns(cols_list, col_specs, filename)
+            for col in matched:
+                if col in all_assigned_cols:
+                    raise ValueError(f"Output column '{col}' is assigned to multiple output groups in dataset '{filename}'.")
+                all_assigned_cols.add(col)
+
+            resolved_groups.append(OutputGroup(name=group_name, columns=matched))
+        else:
+            raise ValueError(f"Unsupported output specification format in dataset '{filename}': {spec}")
+
+    if not resolved_groups:
+        raise ValueError(f"No output columns resolved for dataset '{filename}'.")
+
+    return resolved_groups
+
+
 def load_dataset(
     file_path: str | Path,
     input_cols: list[str],
-    output_cols: list[str],
+    output_specs: list[str | dict] | None = None,
     group_col: str | None = None,
     split_col: str | None = None,
     test_file_path: str | Path | None = None,
+    output_cols: list[str] | None = None,
 ) -> LoadedDataset:
     """Load primary (and optional test) dataset and prepare input/output matrices.
 
@@ -114,20 +187,27 @@ def load_dataset(
         Path to the primary CSV or Excel file.
     input_cols : list[str]
         List of column names or glob patterns (e.g. 'wavelength_*') to use as predictors.
-    output_cols : list[str]
-        List of column names to predict.
+    output_specs : list[str or dict], optional
+        List of column names, glob patterns, or output group dictionaries.
     group_col : str, optional
         Name of grouping column, if applicable.
     split_col : str, optional
         Name of column marking train vs test for predefined split.
     test_file_path : str or Path, optional
         Path to secondary file containing predefined test set.
+    output_cols : list[str], optional
+        Alias for output_specs for backwards compatibility.
 
     Returns
     -------
     LoadedDataset
         Container with matrices and metadata.
     """
+    if output_specs is None:
+        if output_cols is not None:
+            output_specs = output_cols
+        else:
+            raise ValueError("Either 'output_specs' or 'output_cols' must be provided.")
     path = Path(file_path)
     if not path.exists():
         raise FileNotFoundError(f"Dataset file not found: {path}")
@@ -138,10 +218,14 @@ def load_dataset(
     # 1. Expand input columns (glob patterns)
     resolved_inputs = resolve_input_columns(df.columns, input_cols, path.name)
 
-    # 2. Validate output columns
-    missing_outputs = [c for c in output_cols if c not in df.columns]
-    if missing_outputs:
-        raise ValueError(f"Output column(s) not found in dataset '{path.name}': {missing_outputs}")
+    # 2. Resolve output groups and columns
+    output_groups = resolve_output_groups(df.columns, output_specs, path.name)
+    all_output_cols = [col for grp in output_groups for col in grp.columns]
+
+    # Check for disjoint inputs and outputs
+    overlap = set(resolved_inputs).intersection(set(all_output_cols))
+    if overlap:
+        raise ValueError(f"Columns cannot be both input and output: {sorted(list(overlap))}")
 
     if group_col and group_col not in df.columns:
         raise ValueError(f"Group column '{group_col}' not found in dataset '{path.name}'.")
@@ -151,7 +235,7 @@ def load_dataset(
 
     # 3. Missing values (NaN) pre-validation
     nan_counts = {}
-    for col in resolved_inputs + output_cols:
+    for col in resolved_inputs + all_output_cols:
         cnt = int(df[col].isna().sum())
         if cnt > 0:
             nan_counts[col] = cnt
@@ -183,13 +267,13 @@ def load_dataset(
         if missing_test_inputs:
             raise ValueError(f"Input column(s) not found in test dataset '{t_path.name}': {missing_test_inputs}")
 
-        missing_test_outputs = [c for c in output_cols if c not in test_df.columns]
+        missing_test_outputs = [c for c in all_output_cols if c not in test_df.columns]
         if missing_test_outputs:
             raise ValueError(f"Output column(s) not found in test dataset '{t_path.name}': {missing_test_outputs}")
 
         # Check test NaNs
         test_nan_counts = {}
-        for col in resolved_inputs + output_cols:
+        for col in resolved_inputs + all_output_cols:
             cnt = int(test_df[col].isna().sum())
             if cnt > 0:
                 test_nan_counts[col] = cnt
@@ -208,7 +292,7 @@ def load_dataset(
         predefined_test_idx = np.arange(n_train, n_train + n_test)
 
         X = pd.concat([df[resolved_inputs], test_df[resolved_inputs]], ignore_index=True)
-        y = pd.concat([df[output_cols], test_df[output_cols]], ignore_index=True)
+        y = pd.concat([df[all_output_cols], test_df[all_output_cols]], ignore_index=True)
 
         sample_ids = np.concatenate([df.index.to_numpy(), test_df.index.to_numpy()])
 
@@ -232,12 +316,13 @@ def load_dataset(
             predefined_test_idx=predefined_test_idx,
             test_fingerprint=test_fingerprint,
             input_cols=resolved_inputs,
-            output_cols=output_cols,
+            output_cols=all_output_cols,
+            output_groups=output_groups,
         )
 
     # Single primary dataset
     X = df[resolved_inputs].copy()
-    y = df[output_cols].copy()
+    y = df[all_output_cols].copy()
     sample_ids = df.index.to_numpy()
     group_values = df[group_col].to_numpy() if group_col else None
 
@@ -250,5 +335,6 @@ def load_dataset(
         group_values=group_values,
         split_col_values=split_col_values,
         input_cols=resolved_inputs,
-        output_cols=output_cols,
+        output_cols=all_output_cols,
+        output_groups=output_groups,
     )

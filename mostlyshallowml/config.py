@@ -94,10 +94,50 @@ def validate_config(config: dict, config_dir: str | Path) -> dict:
 
     outputs = data_section.get("outputs")
     if not outputs or not isinstance(outputs, list):
-        raise ValueError("'data.outputs' must be a non-empty list of output column names.")
+        raise ValueError("'data.outputs' must be a non-empty list of output column names or group specifications.")
 
-    # Check for disjoint inputs and outputs
-    overlap = set(inputs).intersection(set(outputs))
+    # Validate output entries (strings or {'group': name, 'columns': [...]})
+    output_col_specs = []
+    seen_group_names = set()
+    for idx, out_entry in enumerate(outputs):
+        if isinstance(out_entry, str):
+            if not out_entry.strip():
+                raise ValueError(f"'data.outputs' entry at index {idx} cannot be an empty string.")
+            group_name = out_entry
+            if group_name in seen_group_names:
+                raise ValueError(f"Duplicate output group name '{group_name}' at index {idx}.")
+            seen_group_names.add(group_name)
+            output_col_specs.append(out_entry)
+        elif isinstance(out_entry, dict):
+            if "group" not in out_entry or "columns" not in out_entry:
+                raise ValueError(f"Output group specification at index {idx} must contain 'group' and 'columns' keys, got: {out_entry}")
+            group_name = out_entry["group"]
+            if not isinstance(group_name, str) or not group_name.strip():
+                raise ValueError(f"Output group name at index {idx} must be a non-empty string, got: {group_name}")
+            if group_name in seen_group_names:
+                raise ValueError(f"Duplicate output group name '{group_name}' at index {idx}.")
+            seen_group_names.add(group_name)
+            col_spec = out_entry["columns"]
+            if isinstance(col_spec, str):
+                if not col_spec.strip():
+                    raise ValueError(f"Output group '{group_name}' 'columns' cannot be an empty string.")
+                output_col_specs.append(col_spec)
+            elif isinstance(col_spec, list):
+                if not col_spec:
+                    raise ValueError(f"Output group '{group_name}' 'columns' must be a non-empty list of strings.")
+                for c_idx, c in enumerate(col_spec):
+                    if not isinstance(c, str) or not c.strip():
+                        raise ValueError(f"Output group '{group_name}' column at index {c_idx} must be a non-empty string.")
+                    output_col_specs.append(c)
+            else:
+                raise ValueError(f"Output group '{group_name}' 'columns' must be a string or list of strings, got {type(col_spec).__name__}.")
+        else:
+            raise ValueError(f"Invalid 'data.outputs' specification at index {idx}: {out_entry}. Must be a string or dictionary.")
+
+    # Check for disjoint inputs and outputs (exact non-glob overlap)
+    exact_inputs = [i for i in inputs if isinstance(i, str) and not any(c in i for c in ["*", "?", "["])]
+    exact_outputs = [o for o in output_col_specs if isinstance(o, str) and not any(c in o for c in ["*", "?", "["])]
+    overlap = set(exact_inputs).intersection(set(exact_outputs))
     if overlap:
         raise ValueError(f"Columns cannot be both input and output: {sorted(list(overlap))}")
 

@@ -72,32 +72,33 @@ def get_multioutput_table(all_models_run: dict, results_by_run: dict) -> str:
     pooled = all_models_run.get("pooled_metrics", [])
     records = results_by_run.get(run_id, [])
 
-    # Group fold MSEs by (model, settings_id, output_column)
+    # Group fold MSEs by (model, settings_id, output)
     fold_mses = {}
     output_modes = {}
     for r in records:
-        key = (r["model"], r["settings_id"], r["output_column"])
+        output_name = r.get("output", r.get("output_column"))
+        key = (r["model"], r["settings_id"], output_name)
         output_modes[key] = r.get("output_mode", "joint")
         if r.get("status") == "finished" and "mse" in r.get("scores", {}):
             fold_mses.setdefault(key, []).append(r["scores"]["mse"])
 
     lines = ["### 2. Multi-Output Baselines Across All 7 Models (`synthetic_spectra_multioutput.csv`)\n"]
     lines.append(f"Evaluated on run `{run_id}` across 5 grouped folds (seed 42):\n")
-    lines.append("| Model | Settings ID | Output Column | Mode | Pooled MSE | Mean Fold MSE | Pooled $R^2$ | Pooled RMSE | Pooled MAE |")
+    lines.append("| Model | Settings ID | Output Group | Mode | Pooled MSE | Mean Fold MSE | Pooled $R^2$ | Pooled RMSE | Pooled MAE |")
     lines.append("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
 
     for p in pooled:
         m = p["model"]
         sid = p["settings_id"]
-        col = p["output_column"]
+        output_name = p.get("output", p.get("output_column"))
         s = p["pooled_scores"]
-        key = (m, sid, col)
+        key = (m, sid, output_name)
         mode = output_modes.get(key, "joint")
         mses = fold_mses.get(key, [])
         mean_fold_mse = (sum(mses) / len(mses)) if mses else float("nan")
 
         lines.append(
-            f"| **`{m}`** | `{sid}` | `{col}` | `{mode}` | **`{s['mse']:.6f}`** | **`{mean_fold_mse:.6f}`** | **`{s['r2']:.6f}`** | `{s['rmse']:.6f}` | `{s['mae']:.6f}` |"
+            f"| **`{m}`** | `{sid}` | `{output_name}` | `{mode}` | **`{s['mse']:.6f}`** | **`{mean_fold_mse:.6f}`** | **`{s['r2']:.6f}`** | `{s['rmse']:.6f}` | `{s['mae']:.6f}` |"
         )
 
     return "\n".join(lines)

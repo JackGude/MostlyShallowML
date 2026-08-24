@@ -1,7 +1,7 @@
 task: regression
 
 data:
-  file: synthetic_spectra.csv
+  file: synthetic_spectra_multioutput.csv
   inputs:
     - wavelength_400
     - wavelength_450

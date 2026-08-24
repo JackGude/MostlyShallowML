@@ -145,14 +145,16 @@ def generate_export_script(
     data_file_rel = data_section["file"]
     data_full_path = (project_dir / data_file_rel).resolve() if not Path(data_file_rel).is_absolute() else Path(data_file_rel)
 
-    # Expand glob patterns for inputs if present
-    from mostlyshallowml.data import _read_dataframe, resolve_input_columns
+    # Expand glob patterns for inputs and output groups if present
+    from mostlyshallowml.data import _read_dataframe, resolve_input_columns, resolve_output_groups
     if data_full_path.exists():
         df_cols = _read_dataframe(data_full_path).columns
         input_cols = resolve_input_columns(df_cols, data_section["inputs"], data_full_path.name)
+        output_groups = resolve_output_groups(df_cols, data_section["outputs"], data_full_path.name)
+        output_cols = [c for grp in output_groups for c in grp.columns]
     else:
         input_cols = data_section["inputs"]
-    output_cols = data_section["outputs"]
+        output_cols = data_section["outputs"]
     split_method = split_section.get("method", "random")
     group_col = split_section.get("group_column")
     folds = split_section.get("folds", 5)

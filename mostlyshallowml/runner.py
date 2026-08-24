@@ -11,7 +11,7 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 
 from mostlyshallowml.config import compute_settings_id, load_config, validate_config
-from mostlyshallowml.data import load_dataset
+from mostlyshallowml.data import OutputGroup, load_dataset
 from mostlyshallowml.metrics import discover_metrics, get_metrics_for_task
 from mostlyshallowml.models import discover_models, get_model
 from mostlyshallowml.pipeline import build_pipeline
@@ -27,19 +27,32 @@ def run_fold(
     y: pd.DataFrame,
     train_idx: np.ndarray,
     test_idx: np.ndarray,
-    output_cols: list[str],
-    sample_ids: np.ndarray,
-    group_values: np.ndarray | None,
-    fold_num: int,
-    run_id: str,
-    predictions_file_path: str,
+    output_groups: list[OutputGroup] | None = None,
+    output_cols: list[str] | None = None,
+    sample_ids: np.ndarray | None = None,
+    group_values: np.ndarray | None = None,
+    fold_num: int | str = 1,
+    run_id: str = "",
+    predictions_file_path: str = "",
     task: str = "regression",
 ) -> tuple[Pipeline | list[Pipeline], list[dict], list[dict]]:
     """Execute training and evaluation for a single cross-validation fold.
 
     Handles joint multi-output fitting for models supporting it natively,
     and separate per-column model fitting for fallback models.
+    Scores and result records are computed per output group.
     """
+    if output_groups is None:
+        if output_cols is not None:
+            output_groups = [OutputGroup(name=c, columns=[c]) for c in output_cols]
+        else:
+            output_groups = [OutputGroup(name=c, columns=[c]) for c in y.columns]
+
+    all_output_cols = [c for grp in output_groups for c in grp.columns]
+
+    if sample_ids is None:
+        sample_ids = np.arange(len(X))
+
     X_train = X.iloc[train_idx]
     y_train = y.iloc[train_idx]
     X_test = X.iloc[test_idx]
@@ -58,10 +71,10 @@ def run_fold(
         pipeline = build_pipeline(model_plugin.PREPROCESSING, estimator)
 
         start_time = time.perf_counter()
-        if len(output_cols) == 1:
-            y_train_fit = y_train.iloc[:, 0].to_numpy()
+        if len(all_output_cols) == 1:
+            y_train_fit = y_train[all_output_cols[0]].to_numpy()
         else:
-            y_train_fit = y_train.to_numpy()
+            y_train_fit = y_train[all_output_cols].to_numpy()
 
         pipeline.fit(X_train, y_train_fit)
         elapsed_time = time.perf_counter() - start_time
@@ -70,46 +83,7 @@ def run_fold(
         if y_pred.ndim == 1:
             y_pred = y_pred.reshape(-1, 1)
 
-        for col_idx, col_name in enumerate(output_cols):
-            y_true_col = y_test[col_name].to_numpy()
-            y_pred_col = y_pred[:, col_idx]
-
-            scores = {}
-            for metric_name, metric_plugin in metrics.items():
-                scores[metric_name] = metric_plugin.compute(y_true_col, y_pred_col)
-
-            record = {
-                "run_id": run_id,
-                "model": model_plugin.NAME,
-                "settings": resolved_settings,
-                "settings_id": settings_id,
-                "fold": fold_num,
-                "train_rows": len(train_idx),
-                "test_rows": len(test_idx),
-                "output_column": col_name,
-                "output_mode": output_mode,
-                "scores": scores,
-                "time_taken": round(elapsed_time, 4),
-                "status": "finished",
-                "saved_model_file": None,
-                "predictions_file": predictions_file_path,
-            }
-            result_records.append(record)
-
-            for i in range(len(test_idx)):
-                row_dict = {
-                    "model": model_plugin.NAME,
-                    "settings_id": settings_id,
-                    "fold": fold_num,
-                    "output_column": col_name,
-                    "sample_id": int(test_sample_ids[i]),
-                    "group_value": test_group_vals[i] if test_group_vals is not None else "",
-                    "actual": float(y_true_col[i]),
-                    "predicted": float(y_pred_col[i]),
-                }
-                prediction_rows.append(row_dict)
-
-        return pipeline, result_records, prediction_rows
+        fitted_obj = pipeline
 
     else:
         # Fallback for models without native 2D target support (SVM, Gradient Boosting)
@@ -117,7 +91,7 @@ def run_fold(
         fitted_pipelines = []
         start_time = time.perf_counter()
 
-        for col_name in output_cols:
+        for col_name in all_output_cols:
             estimator_col = model_plugin.build_estimator(resolved_settings)
             pipe_col = build_pipeline(model_plugin.PREPROCESSING, estimator_col)
             y_train_col = y_train[col_name].to_numpy()
@@ -126,47 +100,56 @@ def run_fold(
 
         elapsed_time = time.perf_counter() - start_time
 
-        for col_idx, col_name in enumerate(output_cols):
-            pipe_col = fitted_pipelines[col_idx]
-            y_true_col = y_test[col_name].to_numpy()
-            y_pred_col = pipe_col.predict(X_test)
+        y_pred = np.column_stack([pipe.predict(X_test) for pipe in fitted_pipelines])
+        fitted_obj = fitted_pipelines
 
-            scores = {}
-            for metric_name, metric_plugin in metrics.items():
-                scores[metric_name] = metric_plugin.compute(y_true_col, y_pred_col)
+    # Generate result record per OutputGroup
+    for grp in output_groups:
+        grp_scores = {}
+        for metric_name, metric_plugin in metrics.items():
+            col_scores = []
+            for col_name in grp.columns:
+                col_idx = all_output_cols.index(col_name)
+                y_true_col = y_test[col_name].to_numpy()
+                y_pred_col = y_pred[:, col_idx]
+                col_scores.append(metric_plugin.compute(y_true_col, y_pred_col))
+            grp_scores[metric_name] = float(np.mean(col_scores))
 
-            record = {
-                "run_id": run_id,
-                "model": model_plugin.NAME,
-                "settings": resolved_settings,
-                "settings_id": settings_id,
-                "fold": fold_num,
-                "train_rows": len(train_idx),
-                "test_rows": len(test_idx),
-                "output_column": col_name,
-                "output_mode": output_mode,
-                "scores": scores,
-                "time_taken": round(elapsed_time, 4),
-                "status": "finished",
-                "saved_model_file": None,
-                "predictions_file": predictions_file_path,
-            }
-            result_records.append(record)
+        record = {
+            "run_id": run_id,
+            "model": model_plugin.NAME,
+            "settings": resolved_settings,
+            "settings_id": settings_id,
+            "fold": fold_num,
+            "train_rows": len(train_idx),
+            "test_rows": len(test_idx),
+            "output": grp.name,
+            "output_columns": len(grp.columns),
+            "output_mode": output_mode,
+            "scores": grp_scores,
+            "time_taken": round(elapsed_time, 4),
+            "status": "finished",
+            "saved_model_file": None,
+            "predictions_file": predictions_file_path,
+        }
+        result_records.append(record)
 
-            for i in range(len(test_idx)):
-                row_dict = {
-                    "model": model_plugin.NAME,
-                    "settings_id": settings_id,
-                    "fold": fold_num,
-                    "output_column": col_name,
-                    "sample_id": int(test_sample_ids[i]),
-                    "group_value": test_group_vals[i] if test_group_vals is not None else "",
-                    "actual": float(y_true_col[i]),
-                    "predicted": float(y_pred_col[i]),
-                }
-                prediction_rows.append(row_dict)
+    # Generate wide prediction rows (1 row per test sample)
+    for i in range(len(test_idx)):
+        actuals = {c: float(y_test[c].iloc[i]) for c in all_output_cols}
+        predictions = {c: float(y_pred[i, c_idx]) for c_idx, c in enumerate(all_output_cols)}
+        row_dict = {
+            "model": model_plugin.NAME,
+            "settings_id": settings_id,
+            "fold": fold_num,
+            "sample_id": int(test_sample_ids[i]),
+            "group_value": test_group_vals[i] if test_group_vals is not None else "",
+            "actuals": actuals,
+            "predictions": predictions,
+        }
+        prediction_rows.append(row_dict)
 
-        return fitted_pipelines, result_records, prediction_rows
+    return fitted_obj, result_records, prediction_rows
 
 
 def run(config_path: str | Path) -> str:
@@ -212,7 +195,7 @@ def run(config_path: str | Path) -> str:
     dataset = load_dataset(
         file_path=resolved_data_path,
         input_cols=data_section["inputs"],
-        output_cols=data_section["outputs"],
+        output_specs=data_section["outputs"],
         group_col=group_col,
         split_col=split_col,
         test_file_path=resolved_test_path,
@@ -221,7 +204,7 @@ def run(config_path: str | Path) -> str:
     # Persist the exact resolved input columns in recorded config
     config["data"]["inputs"] = dataset.input_cols
 
-    writer = ResultsWriter(project_dir=project_dir, run_id=run_id)
+    writer = ResultsWriter(project_dir=project_dir, run_id=run_id, output_cols=dataset.output_cols)
     predictions_rel_path = str(Path("predictions") / f"predictions_{run_id}.csv")
 
     seed = config.get("run", {}).get("seed", 42)
@@ -268,10 +251,10 @@ def run(config_path: str | Path) -> str:
             settings_id = compute_settings_id(model_name, resolved_settings)
             combinations.append((model_plugin, resolved_settings, settings_id))
 
-    records_expected = len(combinations) * len(splits) * len(dataset.output_cols)
+    records_expected = len(combinations) * len(splits) * len(dataset.output_groups)
     records_written = 0
 
-    print(f"Starting run {run_id}: {len(combinations)} combination(s), {len(splits)} fold(s), {len(dataset.output_cols)} output(s) -> {records_expected} expected result record(s).")
+    print(f"Starting run {run_id}: {len(combinations)} combination(s), {len(splits)} fold(s), {len(dataset.output_groups)} output group(s) -> {records_expected} expected result record(s).")
 
     metrics = get_metrics_for_task(config.get("task", "regression"), project_dir)
     pooled_metrics = []
@@ -290,7 +273,7 @@ def run(config_path: str | Path) -> str:
                     y=dataset.y,
                     train_idx=train_idx,
                     test_idx=test_idx,
-                    output_cols=dataset.output_cols,
+                    output_groups=dataset.output_groups,
                     sample_ids=dataset.sample_ids,
                     group_values=dataset.group_values,
                     fold_num=fold_num,
@@ -313,7 +296,7 @@ def run(config_path: str | Path) -> str:
 
             except Exception as e:
                 print(f"  [Fold {fold_num}/{len(splits)}] {model_plugin.NAME} (settings: {settings_id}) FAILED: {e}")
-                for col_name in dataset.output_cols:
+                for grp in dataset.output_groups:
                     failed_rec = {
                         "run_id": run_id,
                         "model": model_plugin.NAME,
@@ -322,7 +305,8 @@ def run(config_path: str | Path) -> str:
                         "fold": fold_num,
                         "train_rows": len(train_idx),
                         "test_rows": len(test_idx),
-                        "output_column": col_name,
+                        "output": grp.name,
+                        "output_columns": len(grp.columns),
                         "output_mode": "joint" if model_plugin.SUPPORTS_MULTIOUTPUT else "separate",
                         "scores": {},
                         "time_taken": 0.0,
@@ -336,39 +320,43 @@ def run(config_path: str | Path) -> str:
         is_predefined = (split_config.get("method") == "predefined")
 
         if is_predefined and comb_predefined_predictions:
-            for col_name in dataset.output_cols:
-                col_preds = [p for p in comb_predefined_predictions if p["output_column"] == col_name]
-                if col_preds:
-                    y_true_all = np.array([p["actual"] for p in col_preds])
-                    y_pred_all = np.array([p["predicted"] for p in col_preds])
-                    pooled_scores = {}
-                    for m_name, m_plugin in metrics.items():
-                        pooled_scores[m_name] = m_plugin.compute(y_true_all, y_pred_all)
+            for grp in dataset.output_groups:
+                grp_pooled_scores = {}
+                for m_name, m_plugin in metrics.items():
+                    col_scores = []
+                    for c in grp.columns:
+                        y_true_col = np.array([p["actuals"][c] for p in comb_predefined_predictions])
+                        y_pred_col = np.array([p["predictions"][c] for p in comb_predefined_predictions])
+                        col_scores.append(m_plugin.compute(y_true_col, y_pred_col))
+                    grp_pooled_scores[m_name] = float(np.mean(col_scores))
 
-                    pooled_metrics.append({
-                        "model": model_plugin.NAME,
-                        "settings_id": settings_id,
-                        "output_column": col_name,
-                        "evaluation_type": "predefined_test_set",
-                        "pooled_scores": pooled_scores,
-                    })
+                pooled_metrics.append({
+                    "model": model_plugin.NAME,
+                    "settings_id": settings_id,
+                    "output": grp.name,
+                    "output_columns": len(grp.columns),
+                    "evaluation_type": "predefined_test_set",
+                    "pooled_scores": grp_pooled_scores,
+                })
         elif comb_cv_predictions:
-            for col_name in dataset.output_cols:
-                col_preds = [p for p in comb_cv_predictions if p["output_column"] == col_name]
-                if col_preds:
-                    y_true_all = np.array([p["actual"] for p in col_preds])
-                    y_pred_all = np.array([p["predicted"] for p in col_preds])
-                    pooled_scores = {}
-                    for m_name, m_plugin in metrics.items():
-                        pooled_scores[m_name] = m_plugin.compute(y_true_all, y_pred_all)
+            for grp in dataset.output_groups:
+                grp_pooled_scores = {}
+                for m_name, m_plugin in metrics.items():
+                    col_scores = []
+                    for c in grp.columns:
+                        y_true_col = np.array([p["actuals"][c] for p in comb_cv_predictions])
+                        y_pred_col = np.array([p["predictions"][c] for p in comb_cv_predictions])
+                        col_scores.append(m_plugin.compute(y_true_col, y_pred_col))
+                    grp_pooled_scores[m_name] = float(np.mean(col_scores))
 
-                    pooled_metrics.append({
-                        "model": model_plugin.NAME,
-                        "settings_id": settings_id,
-                        "output_column": col_name,
-                        "evaluation_type": "cross_validation_pooled",
-                        "pooled_scores": pooled_scores,
-                    })
+                pooled_metrics.append({
+                    "model": model_plugin.NAME,
+                    "settings_id": settings_id,
+                    "output": grp.name,
+                    "output_columns": len(grp.columns),
+                    "evaluation_type": "cross_validation_pooled",
+                    "pooled_scores": grp_pooled_scores,
+                })
 
     finished_iso = datetime.now(timezone.utc).isoformat()
 

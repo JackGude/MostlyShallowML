@@ -168,6 +168,18 @@ def run_fold(
     return fitted_obj, result_records, prediction_rows
 
 
+def format_bytes(num_bytes: float) -> str:
+    """Format byte counts into human-readable strings."""
+    if num_bytes < 1024:
+        return f"{num_bytes:.0f} B"
+    elif num_bytes < 1024 ** 2:
+        return f"{num_bytes / 1024:.1f} KB"
+    elif num_bytes < 1024 ** 3:
+        return f"{num_bytes / (1024 ** 2):.2f} MB"
+    else:
+        return f"{num_bytes / (1024 ** 3):.2f} GB"
+
+
 def run(config_path: str | Path) -> str:
     """Execute a run described by a YAML configuration file.
 
@@ -179,30 +191,38 @@ def run(config_path: str | Path) -> str:
     Returns
     -------
     str
-        The run_id of the completed run.
+        The unique run_id.
     """
-    config_file = Path(config_path).resolve()
-    project_dir = config_file.parent
+    cfg_path = Path(config_path).resolve()
+    if not cfg_path.exists():
+        raise FileNotFoundError(f"Configuration file not found: {cfg_path}")
 
-    print(f"Loading configuration from: {config_file}")
+    config = load_config(cfg_path)
+    validate_config(config, config_dir=cfg_path.parent)
+
+    run_id = f"run_{uuid.uuid4().hex[:8]}"
+    started_iso = datetime.now(timezone.utc).isoformat()
+    project_dir = cfg_path.parent.resolve()
+
+    save_models = bool(config.get("run", {}).get("save_models", False))
+    models_dir = (project_dir / "models") if save_models else None
+
+    print(f"Loading configuration from: {cfg_path}")
     print(f"Project directory: {project_dir}")
 
-    # Discover built-in and project-level custom plugins
+    # Discover and register project-local plugins
     discover_models(project_dir)
     discover_metrics(project_dir)
 
-    raw_config = load_config(config_file)
-    config = validate_config(raw_config, project_dir)
-
-    started_iso = datetime.now(timezone.utc).isoformat()
-    run_id = f"run_{uuid.uuid4().hex[:8]}"
-
-    data_section = config["data"]
-    resolved_data_path = (project_dir / data_section["file"]).resolve() if not Path(data_section["file"]).is_absolute() else Path(data_section["file"])
-
+    data_config = config["data"]
     split_config = config["split"]
+
+    raw_file = data_config["file"]
+    resolved_data_path = (project_dir / raw_file).resolve() if not Path(raw_file).is_absolute() else Path(raw_file)
+
+    split_col = split_config.get("split_column")
     group_col = split_config.get("group_column")
-    split_col = split_config.get("split_column") or split_config.get("train_test_column")
+
     test_file = split_config.get("test_file")
     resolved_test_path = None
     if test_file:
@@ -210,8 +230,8 @@ def run(config_path: str | Path) -> str:
 
     dataset = load_dataset(
         file_path=resolved_data_path,
-        input_cols=data_section["inputs"],
-        output_specs=data_section["outputs"],
+        input_cols=data_config["inputs"],
+        output_specs=data_config["outputs"],
         group_col=group_col,
         split_col=split_col,
         test_file_path=resolved_test_path,
@@ -248,10 +268,11 @@ def run(config_path: str | Path) -> str:
         model_plugin = get_model(model_name, project_dir)
         base_settings = model_plugin.DEFAULT_SETTINGS.copy()
 
-        param_names = []
+        # Build Cartesian product for parameters with lists
+        param_names = list(base_settings.keys())
         param_val_lists = []
-        for k, default_v in base_settings.items():
-            param_names.append(k)
+        for k in param_names:
+            default_v = base_settings[k]
             if k in model_settings:
                 val = model_settings[k]
                 if isinstance(val, list):
@@ -272,6 +293,7 @@ def run(config_path: str | Path) -> str:
     total_fits = 0
     family_total_fits = {}
     family_fits_per_fold = {}
+    family_comb_counts = {}
     separate_models = set()
 
     for model_plugin, resolved_settings, settings_id in combinations:
@@ -287,6 +309,7 @@ def run(config_path: str | Path) -> str:
         total_fits += comb_fits
         family_total_fits[m_name] = family_total_fits.get(m_name, 0) + comb_fits
         family_fits_per_fold[m_name] = fits_per_fold
+        family_comb_counts[m_name] = family_comb_counts.get(m_name, 0) + 1
 
     records_expected = len(combinations) * len(splits) * len(dataset.output_groups)
     records_written = 0
@@ -300,6 +323,8 @@ def run(config_path: str | Path) -> str:
     print(f"  - Total model fits: {total_fits}")
     if separate_models:
         print(f"  - Separate-mode models ({', '.join(sorted(list(separate_models)))}): {total_cols_count} fits per fold.")
+    if save_models:
+        print(f"  - Model saving: enabled ({len(combinations) * len(splits)} total model files scheduled).")
     if total_fits >= 100:
         print(f"  [ALERT] High fit count: {total_fits} model fits scheduled. Execution may take significant time.")
     print("=" * 60)
@@ -309,7 +334,9 @@ def run(config_path: str | Path) -> str:
 
     family_completed_fits = {}
     family_first_fit_reported = set()
+    family_first_storage_reported = set()
     family_rates = {}
+    family_model_sizes = {}
 
     for model_plugin, resolved_settings, settings_id in combinations:
         m_name = model_plugin.NAME
@@ -333,7 +360,7 @@ def run(config_path: str | Path) -> str:
                     run_id=run_id,
                     predictions_file_path=predictions_rel_path,
                     task=config.get("task", "regression"),
-                    models_dir=project_dir / "models",
+                    models_dir=models_dir,
                     models_rel_dir="models",
                 )
 
@@ -371,6 +398,31 @@ def run(config_path: str | Path) -> str:
                         f"  [Estimate] {m_name} first fold completed in {elapsed_sec:.3f}s "
                         f"({time_per_fit:.4f}s/fit). Remaining: ~{rem_family_sec:.1f}s for {m_name} | ~{total_rem_sec:.1f}s total run"
                     )
+
+                # Report earned model storage estimate if model saving is enabled
+                if save_models and m_name not in family_first_storage_reported and result_records and result_records[0].get("saved_model_file"):
+                    family_first_storage_reported.add(m_name)
+                    saved_rel_path = result_records[0]["saved_model_file"]
+                    saved_abs_path = project_dir / saved_rel_path
+                    if saved_abs_path.exists():
+                        file_size = float(saved_abs_path.stat().st_size)
+                        family_model_sizes[m_name] = file_size
+                        fam_files = family_comb_counts[m_name] * len(splits)
+                        fam_storage = file_size * fam_files
+
+                        # Project total storage across all families
+                        default_size = float(np.mean(list(family_model_sizes.values()))) if family_model_sizes else file_size
+                        total_storage = 0.0
+                        for fam, c_cnt in family_comb_counts.items():
+                            f_size = family_model_sizes.get(fam, default_size)
+                            total_storage += f_size * (c_cnt * len(splits))
+
+                        print(
+                            f"  [Storage] {m_name} first fold model saved ({format_bytes(file_size)}). "
+                            f"Estimated {m_name} models total: ~{format_bytes(fam_storage)} | ~{format_bytes(total_storage)} total run"
+                        )
+                        if total_storage >= 1_000_000_000:
+                            print(f"  [ALERT] High estimated model storage (~{format_bytes(total_storage)}). Ensure sufficient disk space.")
 
                 print(f"  [Fold {fold_num}/{len(splits)}] {m_name} (settings: {settings_id}) finished.")
 

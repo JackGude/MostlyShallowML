@@ -279,7 +279,7 @@ Because the table grows, it has to be prunable. Users can delete individual runs
 
 The dataset column in the results table is what makes this work. Every row records which file it came from, so a mixed table stays readable and filterable.
 
-**Saved models** live in a folder inside the project, one file per trained model. There's no browser screen for them in 1.0 — the link is the results table, where each row records the file its model was saved to. That's enough to find the right one from outside the tool, which is all that's needed until inference arrives in 2.0.
+**Saved models** live in a `models/` folder inside the project, one file per trained model. Model saving is **opt-in and defaults to off** (`run.save_models: false`): cross-validation fold models are intermediate artifacts, and serializing separate-mode models across hundreds of spectral channels (e.g. 363 output columns $\times$ 5 folds for Random Forests) can consume tens of gigabytes of disk space on a single sweep. When enabled, each row in the results table records the relative file path to its saved model (`saved_model_file`), and the runner prints an earned storage projection after the first fold is serialized, alerting if projected usage exceeds 1 GB.
 
 **Interrupted runs** keep whatever finished. If a sweep is stopped after three of five folds, those three rows stay in the table, marked as an incomplete run so nothing averages them against a full five. Because the seed and the split settings are recorded, resuming later reproduces the same fold boundaries exactly — provided the data file hasn't changed, which the fingerprint check confirms.
 

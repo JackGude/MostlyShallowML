@@ -249,4 +249,8 @@ def validate_config(config: dict, config_dir: str | Path) -> dict:
     if label is not None and not isinstance(label, str):
         raise ValueError(f"'run.label' must be a string if provided, got {label}.")
 
+    save_models = run_section.get("save_models", False)
+    if not isinstance(save_models, bool):
+        raise ValueError(f"'run.save_models' must be a boolean (true/false), got {save_models} ({type(save_models).__name__}).")
+
     return config

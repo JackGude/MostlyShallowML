@@ -116,9 +116,10 @@ def test_output_group_scoring_flattened_cells_and_rmse_identity():
     assert np.isclose(scores["mse"], expected_mse, rtol=1e-12)
     assert np.isclose(scores["rmse"], expected_rmse, rtol=1e-12)
     assert np.isclose(scores["mae"], expected_mae, rtol=1e-12)
-    # R2 must be well-behaved and not a giant negative number from the flat column
-    assert not np.isnan(scores["r2"])
-    assert scores["r2"] > -10.0
+    from sklearn.metrics import r2_score
+    Y_true_2d = y[["spec_1", "spec_2", "spec_flat"]].iloc[test_idx].to_numpy()
+    expected_r2 = float(r2_score(Y_true_2d, y_pred, multioutput="variance_weighted"))
+    assert np.isclose(scores["r2"], expected_r2, rtol=1e-12)
 
 
 def test_wide_predictions_file_format():
@@ -183,3 +184,34 @@ run:
                 float(r[7])
                 float(r[8])
                 float(r[9])
+
+
+def test_output_group_r2_invariant_to_constant_column_offset():
+    """Verify that multi-column group R2 is invariant to adding constant offsets to individual columns."""
+    from sklearn.metrics import r2_score
+    from mostlyshallowml.metrics import r2 as r2_plugin
+
+    rng = np.random.RandomState(42)
+    n_samples = 50
+    Y_true = rng.randn(n_samples, 5) * 2.0
+    Y_pred = Y_true + rng.normal(0, 0.2, size=(n_samples, 5))
+
+    base_r2 = r2_plugin.compute(Y_true, Y_pred)
+
+    # Shift column 2 by +1000.0 and column 4 by -500.0 on both true and predicted
+    Y_true_shifted = Y_true.copy()
+    Y_pred_shifted = Y_pred.copy()
+    Y_true_shifted[:, 2] += 1000.0
+    Y_pred_shifted[:, 2] += 1000.0
+    Y_true_shifted[:, 4] -= 500.0
+    Y_pred_shifted[:, 4] -= 500.0
+
+    shifted_r2 = r2_plugin.compute(Y_true_shifted, Y_pred_shifted)
+
+    # Variance-weighted R2 must be invariant to column offsets
+    assert np.isclose(base_r2, shifted_r2, rtol=1e-12, atol=1e-12)
+
+    # Grand-mean flattened R2 falsely inflates due to between-column offset variance
+    flattened_orig_r2 = float(r2_score(Y_true.ravel(), Y_pred.ravel()))
+    flattened_shifted_r2 = float(r2_score(Y_true_shifted.ravel(), Y_pred_shifted.ravel()))
+    assert not np.isclose(flattened_orig_r2, flattened_shifted_r2, rtol=1e-3)

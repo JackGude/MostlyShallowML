@@ -103,15 +103,20 @@ def run_fold(
         y_pred = np.column_stack([pipe.predict(X_test) for pipe in fitted_pipelines])
         fitted_obj = fitted_pipelines
 
-    # Generate result record per OutputGroup on flattened cells
+    # Generate result record per OutputGroup
     for grp in output_groups:
         grp_col_indices = [all_output_cols.index(col_name) for col_name in grp.columns]
-        y_true_grp = y_test[grp.columns].to_numpy().ravel()
-        y_pred_grp = y_pred[:, grp_col_indices].ravel()
+        Y_true_grp = y_test[grp.columns].to_numpy()
+        Y_pred_grp = y_pred[:, grp_col_indices]
+        y_true_flat = Y_true_grp.ravel()
+        y_pred_flat = Y_pred_grp.ravel()
 
         grp_scores = {}
         for metric_name, metric_plugin in metrics.items():
-            grp_scores[metric_name] = float(metric_plugin.compute(y_true_grp, y_pred_grp))
+            if metric_name == "r2":
+                grp_scores[metric_name] = float(metric_plugin.compute(Y_true_grp, Y_pred_grp))
+            else:
+                grp_scores[metric_name] = float(metric_plugin.compute(y_true_flat, y_pred_flat))
 
         record = {
             "run_id": run_id,
@@ -381,14 +386,17 @@ def run(config_path: str | Path) -> str:
 
         if is_predefined and comb_predefined_predictions:
             for grp in dataset.output_groups:
-                y_true_mat = np.array([[p["actuals"][c] for c in grp.columns] for p in comb_predefined_predictions])
-                y_pred_mat = np.array([[p["predictions"][c] for c in grp.columns] for p in comb_predefined_predictions])
-                y_true_flat = y_true_mat.ravel()
-                y_pred_flat = y_pred_mat.ravel()
+                Y_true_mat = np.array([[p["actuals"][c] for c in grp.columns] for p in comb_predefined_predictions])
+                Y_pred_mat = np.array([[p["predictions"][c] for c in grp.columns] for p in comb_predefined_predictions])
+                y_true_flat = Y_true_mat.ravel()
+                y_pred_flat = Y_pred_mat.ravel()
 
                 grp_pooled_scores = {}
                 for m_name, m_plugin in metrics.items():
-                    grp_pooled_scores[m_name] = float(m_plugin.compute(y_true_flat, y_pred_flat))
+                    if m_name == "r2":
+                        grp_pooled_scores[m_name] = float(m_plugin.compute(Y_true_mat, Y_pred_mat))
+                    else:
+                        grp_pooled_scores[m_name] = float(m_plugin.compute(y_true_flat, y_pred_flat))
 
                 pooled_metrics.append({
                     "model": model_plugin.NAME,
@@ -400,14 +408,17 @@ def run(config_path: str | Path) -> str:
                 })
         elif comb_cv_predictions:
             for grp in dataset.output_groups:
-                y_true_mat = np.array([[p["actuals"][c] for c in grp.columns] for p in comb_cv_predictions])
-                y_pred_mat = np.array([[p["predictions"][c] for c in grp.columns] for p in comb_cv_predictions])
-                y_true_flat = y_true_mat.ravel()
-                y_pred_flat = y_pred_mat.ravel()
+                Y_true_mat = np.array([[p["actuals"][c] for c in grp.columns] for p in comb_cv_predictions])
+                Y_pred_mat = np.array([[p["predictions"][c] for c in grp.columns] for p in comb_cv_predictions])
+                y_true_flat = Y_true_mat.ravel()
+                y_pred_flat = Y_pred_mat.ravel()
 
                 grp_pooled_scores = {}
                 for m_name, m_plugin in metrics.items():
-                    grp_pooled_scores[m_name] = float(m_plugin.compute(y_true_flat, y_pred_flat))
+                    if m_name == "r2":
+                        grp_pooled_scores[m_name] = float(m_plugin.compute(Y_true_mat, Y_pred_mat))
+                    else:
+                        grp_pooled_scores[m_name] = float(m_plugin.compute(y_true_flat, y_pred_flat))
 
                 pooled_metrics.append({
                     "model": model_plugin.NAME,

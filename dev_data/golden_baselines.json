@@ -107,286 +107,8 @@
     }
   },
   "runs": {
-    "cfg_ridge_leakage_grouped.yaml": {
-      "run_id": "run_a4cb0cf2",
-      "config_filename": "cfg_ridge_leakage_grouped.yaml",
-      "config": {
-        "task": "regression",
-        "data": {
-          "file": "synthetic_pure_leakage.csv",
-          "inputs": [
-            "wavelength_400",
-            "wavelength_450",
-            "wavelength_500",
-            "wavelength_550",
-            "wavelength_600",
-            "wavelength_650",
-            "wavelength_700",
-            "wavelength_750"
-          ],
-          "outputs": [
-            "concentration"
-          ]
-        },
-        "split": {
-          "method": "grouped",
-          "group_column": "specimen_id",
-          "folds": 5
-        },
-        "models": [
-          "ridge"
-        ],
-        "run": {
-          "label": "pure leakage discriminator - grouped split",
-          "seed": 42
-        }
-      },
-      "dataset": {
-        "filename": "synthetic_pure_leakage.csv",
-        "rows": 50,
-        "cols": 8,
-        "fingerprint": "bb4c91d0625f3b1567ec6e3764d641df0d839a99a038377bedea57ea924606c0"
-      },
-      "split": {
-        "method": "grouped",
-        "group_column": "specimen_id",
-        "folds": 5
-      },
-      "records_expected": 5,
-      "records_written": 5,
-      "pooled_metrics": [
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "output": "concentration",
-          "output_columns": 1,
-          "evaluation_type": "cross_validation_pooled",
-          "pooled_scores": {
-            "mae": 35.55671678803525,
-            "mse": 1411.631221031491,
-            "r2": -5.981816453040219,
-            "rmse": 37.57168110467631
-          }
-        }
-      ],
-      "fold_results": [
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 1,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 31.88012707141067,
-            "mse": 1229.4370951127228,
-            "r2": -14.348619946729587,
-            "rmse": 35.06332977788508
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 2,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 44.729803409684294,
-            "mse": 2013.1292471880192,
-            "r2": -146.530358473041,
-            "rmse": 44.867908879153475
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 3,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 29.712198672802334,
-            "mse": 882.9124935105465,
-            "r2": -4.586917284336187,
-            "rmse": 29.713843465808097
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 4,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 44.136408580402424,
-            "mse": 1975.06011156502,
-            "r2": -35.25624538293835,
-            "rmse": 44.44164838937705
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 5,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 27.325046205876568,
-            "mse": 957.6171577811452,
-            "r2": -0.9707809414617412,
-            "rmse": 30.94538992776057
-          }
-        }
-      ]
-    },
-    "cfg_ridge_leakage_random.yaml": {
-      "run_id": "run_fac446cf",
-      "config_filename": "cfg_ridge_leakage_random.yaml",
-      "config": {
-        "task": "regression",
-        "data": {
-          "file": "synthetic_pure_leakage.csv",
-          "inputs": [
-            "wavelength_400",
-            "wavelength_450",
-            "wavelength_500",
-            "wavelength_550",
-            "wavelength_600",
-            "wavelength_650",
-            "wavelength_700",
-            "wavelength_750"
-          ],
-          "outputs": [
-            "concentration"
-          ]
-        },
-        "split": {
-          "method": "random",
-          "folds": 5
-        },
-        "models": [
-          "ridge"
-        ],
-        "run": {
-          "label": "pure leakage discriminator - random split",
-          "seed": 42
-        }
-      },
-      "dataset": {
-        "filename": "synthetic_pure_leakage.csv",
-        "rows": 50,
-        "cols": 8,
-        "fingerprint": "bb4c91d0625f3b1567ec6e3764d641df0d839a99a038377bedea57ea924606c0"
-      },
-      "split": {
-        "method": "random",
-        "folds": 5
-      },
-      "records_expected": 5,
-      "records_written": 5,
-      "pooled_metrics": [
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "output": "concentration",
-          "output_columns": 1,
-          "evaluation_type": "cross_validation_pooled",
-          "pooled_scores": {
-            "mae": 5.289805839840514,
-            "mse": 43.48035884253019,
-            "r2": 0.7849495815705695,
-            "rmse": 6.593963818715582
-          }
-        }
-      ],
-      "fold_results": [
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 1,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 5.314025136732,
-            "mse": 40.26412571174065,
-            "r2": 0.8560533811431286,
-            "rmse": 6.34540193460908
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 2,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 3.4654935529531614,
-            "mse": 14.219619706092164,
-            "r2": 0.83254913758719,
-            "rmse": 3.770891102391073
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 3,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 7.2120745406288504,
-            "mse": 84.94978565649379,
-            "r2": 0.7365051986452287,
-            "rmse": 9.216820799847081
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 4,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 5.762353185944683,
-            "mse": 42.7755878305728,
-            "r2": 0.7136308135954682,
-            "rmse": 6.540304872907134
-          }
-        },
-        {
-          "model": "ridge",
-          "settings_id": "f476e6931c31",
-          "fold": 5,
-          "output": "concentration",
-          "output_columns": 1,
-          "output_mode": "joint",
-          "status": "finished",
-          "scores": {
-            "mae": 4.695082782943877,
-            "mse": 35.19267530775154,
-            "r2": 0.6580096026023887,
-            "rmse": 5.932341469247327
-          }
-        }
-      ]
-    },
     "cfg_svm_grouped.yaml": {
-      "run_id": "run_1c2caa5e",
+      "run_id": "run_47c40da4",
       "config_filename": "cfg_svm_grouped.yaml",
       "config": {
         "task": "regression",
@@ -526,7 +248,7 @@
       ]
     },
     "cfg_svm_leakage_grouped.yaml": {
-      "run_id": "run_0513d8ec",
+      "run_id": "run_99e3f67a",
       "config_filename": "cfg_svm_leakage_grouped.yaml",
       "config": {
         "task": "regression",
@@ -666,7 +388,7 @@
       ]
     },
     "cfg_svm_leakage_random.yaml": {
-      "run_id": "run_aacd71ee",
+      "run_id": "run_3d69efe2",
       "config_filename": "cfg_svm_leakage_random.yaml",
       "config": {
         "task": "regression",
@@ -804,7 +526,7 @@
       ]
     },
     "cfg_svm_random.yaml": {
-      "run_id": "run_24efe7a9",
+      "run_id": "run_b32ef721",
       "config_filename": "cfg_svm_random.yaml",
       "config": {
         "task": "regression",
@@ -942,7 +664,7 @@
       ]
     },
     "config.yaml": {
-      "run_id": "run_b1c64478",
+      "run_id": "run_2ce71d2a",
       "config_filename": "config.yaml",
       "config": {
         "task": "regression",
@@ -1086,7 +808,7 @@
       ]
     },
     "config_all_models.yaml": {
-      "run_id": "run_20747f8a",
+      "run_id": "run_45db790a",
       "config_filename": "config_all_models.yaml",
       "config": {
         "task": "regression",
@@ -1787,7 +1509,7 @@
       ]
     },
     "config_all_models_multioutput.yaml": {
-      "run_id": "run_78bd0bb0",
+      "run_id": "run_49406297",
       "config_filename": "config_all_models_multioutput.yaml",
       "config": {
         "task": "regression",
@@ -3102,7 +2824,7 @@
       ]
     },
     "config_combination.yaml": {
-      "run_id": "run_d6a06d5b",
+      "run_id": "run_ebb341c7",
       "config_filename": "config_combination.yaml",
       "config": {
         "task": "regression",
@@ -3254,7 +2976,7 @@
       ]
     },
     "config_grouped.yaml": {
-      "run_id": "run_86eee9d1",
+      "run_id": "run_26cc9f97",
       "config_filename": "config_grouped.yaml",
       "config": {
         "task": "regression",
@@ -3398,7 +3120,7 @@
       ]
     },
     "config_leakage_grouped.yaml": {
-      "run_id": "run_12b2aa75",
+      "run_id": "run_32720f94",
       "config_filename": "config_leakage_grouped.yaml",
       "config": {
         "task": "regression",
@@ -3542,7 +3264,7 @@
       ]
     },
     "config_leakage_random.yaml": {
-      "run_id": "run_0cbb1e3c",
+      "run_id": "run_4103a4f7",
       "config_filename": "config_leakage_random.yaml",
       "config": {
         "task": "regression",
@@ -3686,7 +3408,7 @@
       ]
     },
     "config_multioutput_sweep.yaml": {
-      "run_id": "run_9b0f631d",
+      "run_id": "run_0f0d1e68",
       "config_filename": "config_multioutput_sweep.yaml",
       "config": {
         "task": "regression",
@@ -5097,7 +4819,7 @@
       ]
     },
     "config_predefined_col.yaml": {
-      "run_id": "run_6b0194db",
+      "run_id": "run_7bed594e",
       "config_filename": "config_predefined_col.yaml",
       "config": {
         "task": "regression",
@@ -5181,7 +4903,7 @@
       ]
     },
     "config_predefined_file.yaml": {
-      "run_id": "run_f116943a",
+      "run_id": "run_448a6741",
       "config_filename": "config_predefined_file.yaml",
       "config": {
         "task": "regression",
@@ -5267,7 +4989,7 @@
       ]
     },
     "config_unequal_groups.yaml": {
-      "run_id": "run_3da65d5b",
+      "run_id": "run_1cc242af",
       "config_filename": "config_unequal_groups.yaml",
       "config": {
         "task": "regression",
@@ -5411,7 +5133,7 @@
       ]
     },
     "config_vector_spectral.yaml": {
-      "run_id": "run_a0e2051f",
+      "run_id": "run_5647581a",
       "config_filename": "config_vector_spectral.yaml",
       "config": {
         "task": "regression",
@@ -5472,7 +5194,7 @@
           "pooled_scores": {
             "mae": 0.1537555578368878,
             "mse": 0.04500048025131218,
-            "r2": 0.9995740001868464,
+            "r2": 0.9988839532779412,
             "rmse": 0.2121331663161425
           }
         },
@@ -5485,7 +5207,7 @@
           "pooled_scores": {
             "mae": 0.07570809554293925,
             "mse": 0.011398750701571713,
-            "r2": 0.9998920930256314,
+            "r2": 0.9997173021646657,
             "rmse": 0.10676493198411037
           }
         }
@@ -5502,7 +5224,7 @@
           "scores": {
             "mae": 0.15603865868776262,
             "mse": 0.04393143369212242,
-            "r2": 0.9995758070011145,
+            "r2": 0.9989400600959523,
             "rmse": 0.20959826738816908
           }
         },
@@ -5517,7 +5239,7 @@
           "scores": {
             "mae": 0.20796688118291812,
             "mse": 0.0709659198032854,
-            "r2": 0.9994365234659751,
+            "r2": 0.9984956194691397,
             "rmse": 0.2663942938639741
           }
         },
@@ -5532,7 +5254,7 @@
           "scores": {
             "mae": 0.1057011056851789,
             "mse": 0.020988843765566013,
-            "r2": 0.9997815416208817,
+            "r2": 0.999117574382345,
             "rmse": 0.14487526968246173
           }
         },
@@ -5547,7 +5269,7 @@
           "scores": {
             "mae": 0.15426308141815467,
             "mse": 0.04417801082854215,
-            "r2": 0.9995129183871295,
+            "r2": 0.9988034930044213,
             "rmse": 0.21018565799916547
           }
         },
@@ -5562,7 +5284,7 @@
           "scores": {
             "mae": 0.14480806221042458,
             "mse": 0.04493819316704489,
-            "r2": 0.9995702157727487,
+            "r2": 0.9988491596744178,
             "rmse": 0.2119863041968629
           }
         },
@@ -5577,7 +5299,7 @@
           "scores": {
             "mae": 0.07519700394435018,
             "mse": 0.011130575150202241,
-            "r2": 0.9998925254275702,
+            "r2": 0.9997314510416532,
             "rmse": 0.10550154098496496
           }
         },
@@ -5592,7 +5314,7 @@
           "scores": {
             "mae": 0.08064244104829797,
             "mse": 0.013068640448718057,
-            "r2": 0.999896233681676,
+            "r2": 0.9997229626796867,
             "rmse": 0.11431815450189028
           }
         },
@@ -5607,7 +5329,7 @@
           "scores": {
             "mae": 0.06499867574282697,
             "mse": 0.008240442020874093,
-            "r2": 0.9999142309301453,
+            "r2": 0.9996535503707952,
             "rmse": 0.09077688043149584
           }
         },
@@ -5622,7 +5344,7 @@
           "scores": {
             "mae": 0.08584503553054919,
             "mse": 0.013033638792296022,
-            "r2": 0.9998562985140014,
+            "r2": 0.9996469999508725,
             "rmse": 0.1141649630679046
           }
         },
@@ -5637,7 +5359,7 @@
           "scores": {
             "mae": 0.07185732144867192,
             "mse": 0.011520457095768141,
-            "r2": 0.9998898195409842,
+            "r2": 0.9997049679646517,
             "rmse": 0.10733339226805487
           }
         }

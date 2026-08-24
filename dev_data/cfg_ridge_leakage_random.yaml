@@ -1,9 +1,0 @@
-
-task: regression
-data:
-  file: synthetic_pure_leakage.csv
-  inputs: [wavelength_400, wavelength_450, wavelength_500, wavelength_550, wavelength_600, wavelength_650, wavelength_700, wavelength_750]
-  outputs: [concentration]
-split: {method: random, folds: 5}
-models: [ridge]
-run: {label: "pure leakage discriminator - random split", seed: 42}
